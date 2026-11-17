@@ -446,6 +446,23 @@ class NL2SQLEngine:
         )
         value_probing_ms = round((time.perf_counter() - t_vp_start) * 1000.0, 2)
 
+        # Inyección incondicional de tablas maestras coincidentes en linked_schema y DDL
+        extra_tables_needed: List[str] = []
+        if any("programa:" in m for m in probed_matches) and "programa" not in retrieved_tables:
+            extra_tables_needed.append("programa")
+        if any("facultad:" in m for m in probed_matches) and "facultad" not in retrieved_tables:
+            extra_tables_needed.append("facultad")
+        if any("sede:" in m for m in probed_matches) and "sede" not in retrieved_tables:
+            extra_tables_needed.append("sede")
+
+        if extra_tables_needed:
+            all_tables = list(dict.fromkeys(retrieved_tables + extra_tables_needed))
+            connected_tables, bridge_tables = self.schema_linker.repair_subgraph_connectivity(
+                seed_tables=all_tables, query=clean_question
+            )
+            retrieved_tables = connected_tables
+            ddl_context = self.schema_linker.serialize_subgraph_ddl(retrieved_tables)
+
         # Desambiguación Interactiva (Human-in-the-Loop)
         if clarification_payload is not None:
             elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)

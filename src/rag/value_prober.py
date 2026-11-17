@@ -562,9 +562,9 @@ class DatabaseValueProber:
                 f"sede: {detected_sede_record['sede']} (id={detected_sede_record['id']}, cod_sede={detected_sede_record['cod_sede']})"
             )
 
-        # 1. Sondeo en `programa` (umbral >= 70.0, Top-5)
+        # 1. Sondeo incondicional en `programa` (umbral >= 70.0, Top-5)
         top_progs: List[Tuple[float, float, Dict[str, Any]]] = []
-        if "programa" in tables_set or bool(candidate_tokens):
+        if bool(candidate_tokens):
             programas = self._get_programas_catalog()
             scored_progs: List[Tuple[float, float, Dict[str, Any]]] = []
             for p in programas:
@@ -600,60 +600,12 @@ class DatabaseValueProber:
                     )
                 sections.append("\n".join(lines))
 
-                # Detección de ambigüedad interactiva para `programa`
-                if not is_facultad_intent and not user_specified_level and not skip_clarification:
-                    # Si hay sede detectada, filtramos primero las coincidencias dentro de esa sede
-                    candidate_pool = [
-                        p for _, s, p in top_progs
-                        if s >= 75.0 and (not detected_sede or p.get("sede") == detected_sede)
-                    ]
-                    if not candidate_pool:
-                        candidate_pool = [p for _, s, p in top_progs if s >= 75.0]
+        # Detección de ambigüedad interactiva para `programa`
+        if not skip_clarification:
+            clarification_payload = self.detect_ambiguities(question, retrieved_tables)
 
-                    levels_found = {p.get("nivel") for p in candidate_pool if p.get("nivel")}
-                    sedes_found = {p.get("sede") for p in candidate_pool if p.get("sede")}
-
-                    pregrado_matches = [p for p in candidate_pool if p.get("nivel") == "Pregrado"]
-                    # Disparar solo si hay ambigüedad real:
-                    # Si no se menciona posgrado y hay un único pregrado coincidente, no se confunde con posgrados
-                    if not mentions_posgrado and len(pregrado_matches) == 1:
-                        pass
-                    elif len(levels_found) > 1 or (detected_sede is None and len(sedes_found) > 1):
-                        options: List[ClarificationOption] = []
-                        seen_keys = set()
-                        for p in candidate_pool:
-                            key = (p["programa"], p["nivel"], p["sede"])
-                            if key in seen_keys:
-                                continue
-                            seen_keys.add(key)
-                            opt_label = f"{p['programa']} ({p['nivel']} - {p['sede']})"
-                            clean_q = question.rstrip("?¿. \n")
-                            if detected_sede and detected_sede.lower().replace("sede ", "") in clean_q.lower():
-                                opt_rephrased = f"{clean_q} nivel {p['nivel']}"
-                            else:
-                                opt_rephrased = f"{clean_q} en el programa {p['programa']} nivel {p['nivel']} en {p['sede']}"
-                            options.append(
-                                ClarificationOption(
-                                    label=opt_label,
-                                    level=p.get("nivel"),
-                                    sede=p.get("sede"),
-                                    rephrased_question=opt_rephrased,
-                                )
-                            )
-                            if len(options) >= 4:
-                                break
-                        if len(options) >= 2:
-                            clarification_payload = ClarificationPayload(
-                                message=(
-                                    f"Se identificaron múltiples programas académicos para '{' '.join(candidate_tokens)}' "
-                                    f"{'en ' + detected_sede if detected_sede else 'en distintas sedes'} con diferentes niveles curriculares. "
-                                    "Por favor seleccione la opción correspondiente:"
-                                ),
-                                options=options,
-                            )
-
-        # 2. Sondeo en `facultad` (umbral >= 72.0, Top-5)
-        if "facultad" in tables_set or bool(candidate_tokens):
+        # 2. Sondeo incondicional en `facultad` (umbral >= 72.0, Top-5)
+        if bool(candidate_tokens):
             facultades = self._get_facultades_catalog()
             scored_facs: List[Tuple[float, float, Dict[str, Any]]] = []
             for f in facultades:
@@ -743,10 +695,105 @@ class DatabaseValueProber:
 
         return prompt_block, matches_list, clarification_payload
 
+    def detect_ambiguities(
+        self,
+        question: str,
+        retrieved_tables: Optional[List[str]] = None,
+    ) -> Optional[ClarificationPayload]:
+        """
+        Evalúa si la consulta presenta ambigüedad de programas curriculares en la base de datos:
+        - Si el usuario menciona un programa (ej. 'nutricion') y existen múltiples programas
+          o niveles distintos (ej. Pregrado Nutrición Y Dietética vs Especialización/Maestría),
+          retorna un ClarificationPayload con las opciones clicables.
+        - Si existe exactamente 1 programa único en toda la base de datos coincidente con la consulta
+          (ej. 'nutricion y dietetica'), retorna None (inyectando su ID directamente sin necesidad de preguntar).
+        """
+        detected_sede_record = self.detect_sede_record(question)
+        detected_sede = detected_sede_record["sede"] if detected_sede_record else None
+        candidate_tokens, _, mentions_posgrado = self.extract_candidate_info(question)
+        if not candidate_tokens:
+            return None
+
+        norm_q = self._normalize_text(question)
+        mentions_pregrado = "pregrado" in norm_q.split()
+        user_specified_level = mentions_pregrado or mentions_posgrado
+        is_facultad_intent = "facultad" in question.lower()
+
+        if is_facultad_intent:
+            return None
+
+        programas = self._get_programas_catalog()
+        scored_progs: List[Tuple[float, float, Dict[str, Any]]] = []
+        for p in programas:
+            base_score = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
+            if base_score >= 70.0:
+                rank_boost = base_score
+                if detected_sede and p.get("sede") == detected_sede:
+                    rank_boost += 25.0
+                elif detected_sede and p.get("sede") != detected_sede:
+                    rank_boost -= 20.0
+                if user_specified_level:
+                    if mentions_pregrado and p.get("nivel") == "Pregrado":
+                        rank_boost += 15.0
+                    elif mentions_posgrado and p.get("nivel") != "Pregrado":
+                        rank_boost += 15.0
+                scored_progs.append((rank_boost, base_score, p))
+
+        scored_progs.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        candidate_pool = [
+            p for _, s, p in scored_progs[:5]
+            if s >= 75.0 and (not detected_sede or p.get("sede") == detected_sede)
+        ]
+        if not candidate_pool:
+            candidate_pool = [p for _, s, p in scored_progs[:5] if s >= 75.0]
+
+        if user_specified_level:
+            if mentions_pregrado:
+                candidate_pool = [p for p in candidate_pool if p.get("nivel") == "Pregrado"]
+            elif mentions_posgrado:
+                candidate_pool = [p for p in candidate_pool if p.get("nivel") != "Pregrado"]
+
+        # Si hay más de 1 programa coincidente en la base de datos, disparar desambiguación interactiva;
+        # si hay exactamente 1 programa único, retornar None.
+        if len(candidate_pool) > 1:
+            options: List[ClarificationOption] = []
+            seen_keys = set()
+            for p in candidate_pool:
+                key = (p["programa"], p["nivel"], p["sede"])
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                opt_label = f"{p['programa']} ({p['nivel']} - {p['sede']})"
+                clean_q = question.rstrip("?¿. \n")
+                if detected_sede and detected_sede.lower().replace("sede ", "") in clean_q.lower():
+                    opt_rephrased = f"{clean_q} nivel {p['nivel']}"
+                else:
+                    opt_rephrased = f"{clean_q} en el programa {p['programa']} nivel {p['nivel']} en {p['sede']}"
+                options.append(
+                    ClarificationOption(
+                        label=opt_label,
+                        level=p.get("nivel"),
+                        sede=p.get("sede"),
+                        rephrased_question=opt_rephrased,
+                    )
+                )
+                if len(options) >= 4:
+                    break
+            if len(options) >= 2:
+                return ClarificationPayload(
+                    message=(
+                        f"Se identificaron múltiples programas académicos para '{' '.join(candidate_tokens)}' "
+                        f"{'en ' + detected_sede if detected_sede else 'en distintas sedes'} con diferentes niveles curriculares. "
+                        "Por favor seleccione la opción correspondiente:"
+                    ),
+                    options=options,
+                )
+        return None
+
     def probe_entities(
         self,
         question: str,
-        retrieved_tables: List[str],
+        retrieved_tables: Optional[List[str]] = None,
         skip_clarification: bool = False,
     ) -> str:
         """

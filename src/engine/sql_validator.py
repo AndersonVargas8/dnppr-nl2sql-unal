@@ -472,6 +472,28 @@ class ASTSQLValidator:
                         root_node=root_name,
                     )
 
+        # 5g. Regla AST de Unión Jerárquica: rechazar p.facultad_id = s.id
+        for eq_node in root_expr.find_all(exp.EQ):
+            left, right = eq_node.left, eq_node.right
+            if isinstance(left, exp.Column) and isinstance(right, exp.Column):
+                l_col, r_col = left.name.lower(), right.name.lower()
+                l_tbl = alias_to_table.get(left.table.lower() if left.table else "", "")
+                r_tbl = alias_to_table.get(right.table.lower() if right.table else "", "")
+                if (l_col == "facultad_id" and r_tbl == "sede" and r_col == "id") or (
+                    r_col == "facultad_id" and l_tbl == "sede" and l_col == "id"
+                ):
+                    return ValidationResult(
+                        is_valid=False,
+                        sanitized_sql=None,
+                        error_type="INVALID_JOIN",
+                        error_message=(
+                            "La columna 'facultad_id' es clave foránea hacia la tabla 'facultad', NO hacia 'sede'. "
+                            "Para unir 'programa' con 'sede', debes unir primero con 'facultad' (`JOIN facultad AS f ON p.facultad_id = f.id`) "
+                            "y luego con 'sede' (`JOIN sede AS s ON f.sede_id = s.id`)."
+                        ),
+                        root_node=root_name,
+                    )
+
         # 6. Protección de Cardinalidad: inyectar .limit(500) si no tiene LIMIT y no es agregación pura sin GROUP BY
         if root_expr.args.get("limit") is None and not self._is_pure_aggregation_without_groupby(root_expr):
             root_expr = root_expr.limit(self.default_limit)
@@ -675,13 +697,74 @@ def verify_filter_ids_exist(
                     root_node="DBVerificationError",
                 )
             if not rows:
+                matching_records_lines: List[str] = []
+                if target_tbl == "programa":
+                    try:
+                        from src.rag.value_prober import DatabaseValueProber
+
+                        prober = DatabaseValueProber(db_executor)
+                        cand_tokens, _, _ = prober.extract_candidate_info(question or "")
+                        # 1. Coincidencias difusas cacheadas
+                        all_progs = prober._get_programas_catalog()
+                        scored = []
+                        for p in all_progs:
+                            sc = (
+                                prober._compute_fuzzy_score(cand_tokens, p["_norm_name"])
+                                if cand_tokens
+                                else 0.0
+                            )
+                            if sc >= 70.0:
+                                scored.append((sc, p))
+                        scored.sort(key=lambda x: x[0], reverse=True)
+                        for _, p in scored[:5]:
+                            matching_records_lines.append(
+                                f"id='{p['id']}', programa='{p['programa']}', nivel='{p['nivel']}', sede='{p['sede']}'"
+                            )
+                        # 2. Si no hubo coincidencias difusas, buscar por LIKE en MariaDB
+                        if not matching_records_lines and cand_tokens:
+                            for tok in cand_tokens:
+                                if len(tok) >= 3:
+                                    sql_find = """
+                                        SELECT p.id, p.programa, COALESCE(n.nivel, 'Sin nivel') AS nivel,
+                                               COALESCE(s.sede, 'Sin sede') AS sede
+                                        FROM programa AS p
+                                        LEFT JOIN nivel AS n ON p.nivel_id = n.id
+                                        LEFT JOIN facultad AS f ON p.facultad_id = f.id
+                                        LEFT JOIN sede AS s ON f.sede_id = s.id
+                                        WHERE p.programa LIKE %s AND p.activo = 1
+                                        LIMIT 5;
+                                    """
+                                    _, f_rows = db_executor.execute_query(sql_find, (f"%{tok}%",))
+                                    for fr in f_rows:
+                                        matching_records_lines.append(
+                                            f"id='{fr['id']}', programa='{fr['programa']}', nivel='{fr['nivel']}', sede='{fr['sede']}'"
+                                        )
+                    except Exception:
+                        pass
+
+                if matching_records_lines:
+                    list_str = "\n".join(
+                        f"  - {line}" for line in list(dict.fromkeys(matching_records_lines))[:5]
+                    )
+                    first_id = matching_records_lines[0].split()[0].replace("id='", "").rstrip("',")
+                    hint_msg = (
+                        f"\nRegistros reales encontrados en MariaDB relacionados con tu consulta:\n{list_str}\n"
+                        f"Prohibido volver a escribir {col_node.sql()} = '...' si no está en esta lista; "
+                        f"usa EXCLUSIVAMENTE un ID real de la lista anterior (ej. {col_node.sql()} = '{first_id}') "
+                        f"o usa p.programa LIKE '%...%' en su lugar."
+                    )
+                else:
+                    hint_msg = (
+                        f" Usa EXCLUSIVAMENTE los IDs listados en VALORES REALES ENCONTRADOS EN LA BASE DE DATOS "
+                        "o filtra por nombre usando LIKE."
+                    )
+
                 return ValidationResult(
                     is_valid=False,
                     sanitized_sql=None,
                     error_type="NON_EXISTENT_ID",
                     error_message=(
-                        f"El identificador {col_node.sql()} = '{val}' NO EXISTE en la tabla '{target_tbl}' de MariaDB. "
-                        "Usa EXCLUSIVAMENTE los IDs listados en VALORES REALES ENCONTRADOS EN LA BASE DE DATOS o filtra por nombre usando LIKE."
+                        f"El identificador {col_node.sql()} = '{val}' NO EXISTE en la tabla '{target_tbl}' de MariaDB.{hint_msg}"
                     ),
                     root_node="NonExistentID",
                 )
