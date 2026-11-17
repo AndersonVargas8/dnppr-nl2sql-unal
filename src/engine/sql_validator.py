@@ -146,7 +146,7 @@ class ASTSQLValidator:
                 return False
         return True
 
-    def validate(self, raw_sql: str) -> ValidationResult:
+    def validate(self, raw_sql: str, allow_program_like: bool = False) -> ValidationResult:
         """
         Ejecuta la validación estática completa del AST y retorna un `ValidationResult`.
         """
@@ -430,26 +430,28 @@ class ASTSQLValidator:
                             root_node=root_name,
                         )
 
-        # 5e. Regla AST de Filtrado por ID de Programa: evitar filtrar por `programa.programa = '...'` o `LIKE`
-        for pred_node in list(root_expr.find_all(exp.EQ)) + list(root_expr.find_all(exp.Like)):
-            left, right = pred_node.left, pred_node.right
-            if isinstance(left, exp.Column) and isinstance(right, exp.Literal) and right.is_string:
-                col_low_name = left.name.lower()
-                tbl_q = left.table.lower() if left.table else ""
-                real_t = alias_to_table.get(tbl_q, "")
-                if col_low_name == "programa" and (real_t == "programa" or "programa" in referenced_tables):
-                    return ValidationResult(
-                        is_valid=False,
-                        sanitized_sql=None,
-                        error_type="SCHEMA_MISMATCH",
-                        error_message=(
-                            "No filtre por el nombre textual en la columna `programa` (`p.programa = '...'` o `LIKE`), "
-                            "ya que los nombres oficiales contienen espacios múltiples. "
-                            "Use obligatoriamente el identificador exacto `p.id = '...'` o `programa_id = '...'` "
-                            "indicado en la sección VALORES REALES ENCONTRADOS EN LA BASE DE DATOS."
-                        ),
-                        root_node=root_name,
-                    )
+        # 5e. Regla AST de Filtrado por ID de Programa: evitar filtrar por `programa.programa = '...'` o `LIKE`,
+        # salvo cuando el usuario seleccionó explícitamente 'Ninguna de las anteriores' (allow_program_like=True)
+        if not allow_program_like:
+            for pred_node in list(root_expr.find_all(exp.EQ)) + list(root_expr.find_all(exp.Like)):
+                left, right = pred_node.left, pred_node.right
+                if isinstance(left, exp.Column) and isinstance(right, exp.Literal) and right.is_string:
+                    col_low_name = left.name.lower()
+                    tbl_q = left.table.lower() if left.table else ""
+                    real_t = alias_to_table.get(tbl_q, "")
+                    if col_low_name == "programa" and (real_t == "programa" or "programa" in referenced_tables):
+                        return ValidationResult(
+                            is_valid=False,
+                            sanitized_sql=None,
+                            error_type="SCHEMA_MISMATCH",
+                            error_message=(
+                                "No filtre por el nombre textual en la columna `programa` (`p.programa = '...'` o `LIKE`), "
+                                "ya que los nombres oficiales contienen espacios múltiples. "
+                                "Use obligatoriamente el identificador exacto `p.id = '...'` o `programa_id = '...'` "
+                                "indicado en la sección VALORES REALES ENCONTRADOS EN LA BASE DE DATOS."
+                            ),
+                            root_node=root_name,
+                        )
 
         # 5f. Regla AST de Unión Asignatura-UAB: rechazar u.id = a.cod_uab para exigir u.cod_uab = a.cod_uab
         for eq_node in root_expr.find_all(exp.EQ):

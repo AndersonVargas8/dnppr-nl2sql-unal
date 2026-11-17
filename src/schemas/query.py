@@ -38,6 +38,10 @@ class QueryRequest(BaseModel):
         default=False,
         description="Si es True, omite la pausa de desambiguación interactiva y selecciona automáticamente la mejor coincidencia de catálogo.",
     )
+    context_memory: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Memoria contextual de desambiguación: selected_code, entity_id, entity_type, is_none_of_above, previous_question.",
+    )
 
 
 class ValidationResult(BaseModel):
@@ -92,8 +96,13 @@ class ClarificationOption(BaseModel):
     """Opción sugerida para desambiguar interactivamente una consulta académica."""
 
     label: str = Field(..., description="Texto descriptivo de la opción (ej. 'Pregrado - Sede Bogotá')")
+    code: Optional[str] = Field(default=None, description="Código identificador de la entidad (ej. 'PRE211', '201', 'PAES')")
+    entity_id: Optional[str] = Field(default=None, description="ID o clave primaria en la base de datos (ej. 'PRE211')")
+    entity_type: Optional[str] = Field(default=None, description="Tipo de entidad académica (programa, facultad, sede, subacceso, none)")
+    entity_name: Optional[str] = Field(default=None, description="Nombre oficial de la entidad en la base de datos")
     level: Optional[str] = Field(default=None, description="Nivel curricular asociado (ej. Pregrado, Maestría)")
     sede: Optional[str] = Field(default=None, description="Sede universitaria")
+    is_none_of_above: bool = Field(default=False, description="True si representa la opción 'Ninguna de las anteriores'")
     rephrased_question: str = Field(..., description="Pregunta precisa y desambiguada lista para ejecutar")
 
 
@@ -101,6 +110,8 @@ class ClarificationPayload(BaseModel):
     """Estructura de opciones cuando el sistema detecta ambigüedad en la consulta."""
 
     message: str = Field(..., description="Explicación institucional de la ambigüedad detectada.")
+    entity_type: Optional[str] = Field(default="programa", description="Tipo principal de entidad en ambigüedad")
+    original_question: Optional[str] = Field(default=None, description="Pregunta original que generó la ambigüedad")
     options: List[ClarificationOption] = Field(
         default_factory=list,
         description="Opciones de desambiguación disponibles.",

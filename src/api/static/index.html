@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sistema Inteligente de Consulta Académica — DNPPr (UNAL)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet">
   <style>
     :root {
       --primary-dark: #1B4332;
@@ -28,7 +31,10 @@
       --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -48,6 +54,7 @@
       top: 0;
       z-index: 50;
     }
+
     .header-container {
       max-width: 1240px;
       margin: 0 auto;
@@ -57,10 +64,12 @@
       flex-wrap: wrap;
       gap: 1rem;
     }
+
     .header-title-area {
       display: flex;
       flex-direction: column;
     }
+
     .brand-title {
       font-size: 1.28rem;
       font-weight: 700;
@@ -70,6 +79,7 @@
       align-items: center;
       gap: 0.6rem;
     }
+
     .brand-title .brand-shield {
       background: var(--accent-gold);
       color: var(--primary-dark);
@@ -80,6 +90,7 @@
       letter-spacing: 0.05em;
       text-transform: uppercase;
     }
+
     .brand-subtitle {
       font-size: 0.84rem;
       color: #E2E8F0;
@@ -107,9 +118,11 @@
       cursor: pointer;
       transition: all 0.2s ease;
     }
+
     .health-badge:hover {
       background: rgba(255, 255, 255, 0.2);
     }
+
     .pulse-dot {
       width: 8px;
       height: 8px;
@@ -118,19 +131,30 @@
       box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
       animation: pulse-ring 2s infinite;
     }
+
     .pulse-dot.degraded {
       background-color: var(--warning-amber);
       box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
     }
+
     .pulse-dot.down {
       background-color: var(--error-red);
       box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
       animation: none;
     }
+
     @keyframes pulse-ring {
-      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
-      70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+      0% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      }
+
+      70% {
+        box-shadow: 0 0 0 7px rgba(16, 185, 129, 0);
+      }
+
+      100% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+      }
     }
 
     /* Role Segmented Control */
@@ -141,6 +165,7 @@
       border-radius: 8px;
       border: 1px solid rgba(255, 255, 255, 0.15);
     }
+
     .role-btn {
       background: transparent;
       border: none;
@@ -155,6 +180,7 @@
       align-items: center;
       gap: 0.35rem;
     }
+
     .role-btn.active {
       background: #FFFFFF;
       color: var(--primary-dark);
@@ -186,11 +212,13 @@
       align-items: center;
       margin-bottom: 0.6rem;
     }
+
     .query-header label {
       font-weight: 600;
       font-size: 0.95rem;
       color: var(--text-main);
     }
+
     .kbd-shortcut {
       font-size: 0.76rem;
       color: var(--text-muted);
@@ -200,6 +228,7 @@
       border-radius: 4px;
       font-family: 'JetBrains Mono', monospace;
     }
+
     .query-textarea {
       width: 100%;
       min-height: 95px;
@@ -214,6 +243,7 @@
       transition: border-color 0.2s, box-shadow 0.2s;
       outline: none;
     }
+
     .query-textarea:focus {
       border-color: var(--primary-green);
       box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.15);
@@ -223,6 +253,7 @@
     .presets-container {
       margin-top: 1rem;
     }
+
     .preset-group-title {
       font-size: 0.76rem;
       text-transform: uppercase;
@@ -231,11 +262,13 @@
       font-weight: 700;
       margin: 0.6rem 0 0.35rem;
     }
+
     .preset-chips {
       display: flex;
       flex-wrap: wrap;
       gap: 0.45rem;
     }
+
     .chip {
       background: #F8FAFC;
       color: var(--primary-green);
@@ -250,6 +283,7 @@
       align-items: center;
       gap: 0.3rem;
     }
+
     .chip:hover {
       background: #E8F5E9;
       border-color: var(--primary-light);
@@ -267,6 +301,7 @@
       flex-wrap: wrap;
       gap: 0.85rem;
     }
+
     .toggle-label {
       display: inline-flex;
       align-items: center;
@@ -276,6 +311,7 @@
       cursor: pointer;
       user-select: none;
     }
+
     .btn-submit {
       background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-green) 100%);
       color: #FFFFFF;
@@ -291,10 +327,12 @@
       align-items: center;
       gap: 0.5rem;
     }
+
     .btn-submit:hover:not(:disabled) {
       filter: brightness(1.1);
       box-shadow: 0 4px 8px rgba(27, 67, 50, 0.3);
     }
+
     .btn-submit:disabled {
       opacity: 0.65;
       cursor: not-allowed;
@@ -309,6 +347,7 @@
       text-align: center;
       margin-bottom: 1.5rem;
     }
+
     .spinner {
       width: 42px;
       height: 42px;
@@ -318,10 +357,17 @@
       animation: spin 0.9s linear infinite;
       margin: 0 auto 1rem;
     }
+
     @keyframes spin {
-      0% { transform: rotate(0deg); }
-      100% { transform: rotate(360deg); }
+      0% {
+        transform: rotate(0deg);
+      }
+
+      100% {
+        transform: rotate(360deg);
+      }
     }
+
     .loading-phase-text {
       font-weight: 600;
       font-size: 1rem;
@@ -330,6 +376,7 @@
       min-height: 1.5rem;
       transition: opacity 0.2s ease;
     }
+
     .loading-subtext {
       font-size: 0.82rem;
       color: var(--text-muted);
@@ -345,6 +392,7 @@
       margin-bottom: 1.5rem;
       box-shadow: var(--shadow-sm);
     }
+
     .clarification-header {
       display: flex;
       align-items: center;
@@ -354,16 +402,19 @@
       font-size: 1.05rem;
       margin-bottom: 0.6rem;
     }
+
     .clarification-message {
       font-size: 0.92rem;
       color: #4A3B18;
       margin-bottom: 1rem;
     }
+
     .clarification-options {
       display: flex;
       flex-wrap: wrap;
       gap: 0.6rem;
     }
+
     .clarification-btn {
       background: #FFFFFF;
       border: 1.5px solid var(--accent-gold);
@@ -380,15 +431,52 @@
       gap: 0.2rem;
       text-align: left;
     }
+
     .clarification-btn:hover {
       background: var(--accent-gold);
       color: #FFFFFF;
       box-shadow: var(--shadow-sm);
     }
+
     .clarification-btn-sub {
       font-size: 0.72rem;
       opacity: 0.85;
       font-weight: 400;
+    }
+
+    .clarification-btn-none {
+      border: 1.5px dashed #94a3b8;
+      background: #f8fafc;
+      color: #475569;
+    }
+
+    .clarification-btn-none:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+      border-color: #64748b;
+    }
+
+    .badge-code {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      font-size: 0.72rem;
+      font-family: monospace;
+      font-weight: 700;
+      border-radius: 4px;
+      background: #e0e7ff;
+      color: #3730a3;
+      margin-left: 0.4rem;
+    }
+
+    .clarification-badge-none {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      border-radius: 4px;
+      background: #f1f5f9;
+      color: #64748b;
+      margin-left: 0.4rem;
     }
 
     /* Results Header Badges */
@@ -398,6 +486,7 @@
       flex-wrap: wrap;
       margin-bottom: 1.25rem;
     }
+
     .badge-pill {
       background: #F1F5F9;
       border: 1px solid var(--border-subtle);
@@ -410,9 +499,11 @@
       align-items: center;
       gap: 0.35rem;
     }
+
     .badge-pill strong {
       color: var(--primary-dark);
     }
+
     .badge-pill.success {
       background: #ECFDF5;
       border-color: #A7F3D0;
@@ -451,6 +542,7 @@
       flex-wrap: wrap;
       gap: 0.75rem;
     }
+
     .table-search {
       padding: 0.45rem 0.85rem;
       font-size: 0.85rem;
@@ -459,9 +551,11 @@
       width: 260px;
       outline: none;
     }
+
     .table-search:focus {
       border-color: var(--primary-green);
     }
+
     .btn-export {
       background: #FFFFFF;
       border: 1px solid var(--border-subtle);
@@ -476,23 +570,27 @@
       gap: 0.4rem;
       transition: all 0.15s ease;
     }
+
     .btn-export:hover {
       background: #F8FAFC;
       border-color: #CBD5E1;
       color: var(--primary-dark);
     }
+
     .table-responsive {
       overflow-x: auto;
       max-height: 440px;
       border: 1px solid var(--border-subtle);
       border-radius: 8px;
     }
+
     table.data-table {
       width: 100%;
       border-collapse: collapse;
       font-size: 0.86rem;
       text-align: left;
     }
+
     table.data-table th {
       background: #F8FAFC;
       color: #475569;
@@ -503,11 +601,13 @@
       top: 0;
       z-index: 10;
     }
+
     table.data-table td {
       padding: 0.65rem 0.95rem;
       border-bottom: 1px solid #F1F5F9;
       color: #1E293B;
     }
+
     table.data-table tr:hover td {
       background: #F8FAFC;
     }
@@ -516,6 +616,7 @@
     .sql-container {
       position: relative;
     }
+
     pre.sql-code {
       background: #0F172A;
       color: #A7F3D0;
@@ -527,6 +628,7 @@
       line-height: 1.5;
       margin: 0;
     }
+
     .btn-copy-sql {
       position: absolute;
       top: 0.75rem;
@@ -541,6 +643,7 @@
       cursor: pointer;
       transition: background 0.15s ease;
     }
+
     .btn-copy-sql:hover {
       background: rgba(255, 255, 255, 0.25);
     }
@@ -550,6 +653,7 @@
       border: 1.5px solid #CBD5E1;
       background: #FFFFFF;
     }
+
     .audit-tabs {
       display: flex;
       border-bottom: 1px solid var(--border-subtle);
@@ -557,6 +661,7 @@
       overflow-x: auto;
       margin-bottom: 1.25rem;
     }
+
     .tab-btn {
       background: transparent;
       border: none;
@@ -569,16 +674,20 @@
       transition: all 0.15s ease;
       white-space: nowrap;
     }
+
     .tab-btn:hover {
       color: var(--primary-green);
     }
+
     .tab-btn.active {
       color: var(--primary-dark);
       border-bottom-color: var(--primary-green);
     }
+
     .tab-content {
       display: none;
     }
+
     .tab-content.active {
       display: block;
     }
@@ -590,12 +699,14 @@
       gap: 1rem;
       margin-bottom: 1.25rem;
     }
+
     .metric-card {
       background: #F8FAFC;
       border: 1px solid var(--border-subtle);
       border-radius: 8px;
       padding: 0.85rem 1rem;
     }
+
     .metric-card-label {
       font-size: 0.74rem;
       font-weight: 600;
@@ -603,12 +714,14 @@
       letter-spacing: 0.05em;
       color: var(--text-muted);
     }
+
     .metric-card-val {
       font-size: 1.25rem;
       font-weight: 700;
       color: var(--primary-dark);
       margin-top: 0.2rem;
     }
+
     .metric-card-sub {
       font-size: 0.74rem;
       color: var(--text-muted);
@@ -620,6 +733,7 @@
       padding: 0;
       margin: 0;
     }
+
     .audit-list li {
       padding: 0.5rem 0.75rem;
       border-bottom: 1px solid #F1F5F9;
@@ -628,7 +742,10 @@
       justify-content: space-between;
       align-items: center;
     }
-    .audit-list li:last-child { border-bottom: none; }
+
+    .audit-list li:last-child {
+      border-bottom: none;
+    }
 
     /* Timeline */
     .timeline {
@@ -636,6 +753,7 @@
       padding-left: 1.5rem;
       margin-top: 0.75rem;
     }
+
     .timeline::before {
       content: '';
       position: absolute;
@@ -645,10 +763,12 @@
       width: 2px;
       background: #E2E8F0;
     }
+
     .timeline-item {
       position: relative;
       margin-bottom: 1rem;
     }
+
     .timeline-dot {
       position: absolute;
       left: -1.5rem;
@@ -660,9 +780,11 @@
       border: 2px solid #FFFFFF;
       box-shadow: 0 0 0 1px #CBD5E1;
     }
+
     .timeline-dot.error {
       background: var(--error-red);
     }
+
     .timeline-body {
       background: #F8FAFC;
       border: 1px solid var(--border-subtle);
@@ -675,6 +797,7 @@
     .latency-bar-container {
       margin-bottom: 0.85rem;
     }
+
     .latency-bar-header {
       display: flex;
       justify-content: space-between;
@@ -682,12 +805,14 @@
       font-weight: 500;
       margin-bottom: 0.25rem;
     }
+
     .latency-bar-bg {
       background: #E2E8F0;
       border-radius: 9999px;
       height: 8px;
       overflow: hidden;
     }
+
     .latency-bar-fill {
       background: var(--primary-green);
       height: 100%;
@@ -695,9 +820,12 @@
       transition: width 0.4s ease;
     }
 
-    .hidden { display: none !important; }
+    .hidden {
+      display: none !important;
+    }
   </style>
 </head>
+
 <body>
 
   <!-- Header -->
@@ -715,7 +843,8 @@
 
       <div class="header-actions">
         <!-- Live Health Badge -->
-        <div class="health-badge" id="healthBadge" onclick="checkHealth(true)" title="Estado de subsistemas locales (MariaDB, ChromaDB, Ollama)">
+        <div class="health-badge" id="healthBadge" onclick="checkHealth(true)"
+          title="Estado de subsistemas locales (MariaDB, ChromaDB, Ollama)">
           <div class="pulse-dot" id="healthDot"></div>
           <span id="healthText">Verificando...</span>
         </div>
@@ -740,32 +869,34 @@
         <label for="questionInput">Formula tu consulta curricular o institucional en lenguaje natural:</label>
         <span class="kbd-shortcut">Ctrl + Enter para enviar</span>
       </div>
-      <textarea
-        id="questionInput"
-        class="query-textarea"
-        placeholder="Ej. ¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?"
-      ></textarea>
+      <textarea id="questionInput" class="query-textarea"
+        placeholder="Ej. ¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?"></textarea>
 
       <!-- Presets categorized -->
       <div class="presets-container">
         <div class="preset-group-title">Consultas Rápidas por Área Temática</div>
         <div class="preset-chips">
-          <span class="chip" onclick="applyPreset('¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?')">
+          <span class="chip"
+            onclick="applyPreset('¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?')">
             📊 Matriculados por Sede (2025-1S)
           </span>
           <span class="chip" onclick="applyPreset('egresados en el periodo 2024-ii por sede y facultad')">
-            🎓 Egresados 2024-2S por Facultad
+            🎓 Egresados 2021-2S por Facultad
           </span>
-          <span class="chip" onclick="applyPreset('¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?')">
+          <span class="chip"
+            onclick="applyPreset('¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?')">
             🌱 Estudiantes Activos PAES
           </span>
-          <span class="chip" onclick="applyPreset('¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?')">
+          <span class="chip"
+            onclick="applyPreset('¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?')">
             📈 Promedio PAPA PEAMA Orinoquía
           </span>
-          <span class="chip" onclick="applyPreset('¿Cuántos programas curriculares activos hay por cada nivel académico (columna nivel), ordenados de mayor a menor?')">
+          <span class="chip"
+            onclick="applyPreset('¿Cuántos programas curriculares activos hay por cada nivel académico (columna nivel), ordenados de mayor a menor?')">
             🏛️ Programas por Nivel Curricular
           </span>
-          <span class="chip" onclick="applyPreset('¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal \'Reserva de cupo.\'?')">
+          <span class="chip"
+            onclick="applyPreset('¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal \'Reserva de cupo.\'?')">
             🔒 Causal Reserva de Cupo
           </span>
           <span class="chip" onclick="applyPreset('cuántos matriculados hay en estadística')">
@@ -822,13 +953,8 @@
             Datos Recuperados (<span id="rowCountLabel">0</span> filas)
           </h3>
           <div style="display: flex; gap: 0.5rem; align-items: center;">
-            <input
-              type="text"
-              id="tableFilterInput"
-              class="table-search"
-              placeholder="Filtrar filas en tiempo real..."
-              oninput="filterTableRows()"
-            />
+            <input type="text" id="tableFilterInput" class="table-search" placeholder="Filtrar filas en tiempo real..."
+              oninput="filterTableRows()" />
             <button class="btn-export" onclick="exportTableToCSV()">
               📥 Exportar CSV
             </button>
@@ -878,7 +1004,8 @@
               <div class="metric-card-sub">Inyectadas para conexidad</div>
             </div>
           </div>
-          <p style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.4rem;">Puntajes Vectoriales ChromaDB (BGE-M3):</p>
+          <p style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.4rem;">Puntajes Vectoriales ChromaDB
+            (BGE-M3):</p>
           <ul class="audit-list" id="vectorCandidatesList"></ul>
           <p style="font-size: 0.85rem; font-weight: 600; margin: 1rem 0 0.4rem;">Subgrafo Final Serializado al SLM:</p>
           <div id="finalSubgraphList" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
@@ -912,8 +1039,10 @@
             </div>
           </div>
           <div style="font-size: 0.85rem; margin-top: 0.75rem;">
-            <p style="margin: 0.25rem 0;"><strong>Tablas validadas por el AST:</strong> <span id="astTablesVal" class="kbd-shortcut"></span></p>
-            <p style="margin: 0.25rem 0;"><strong>Columnas inspeccionadas:</strong> <span id="astColsVal" class="kbd-shortcut" style="word-break: break-all;"></span></p>
+            <p style="margin: 0.25rem 0;"><strong>Tablas validadas por el AST:</strong> <span id="astTablesVal"
+                class="kbd-shortcut"></span></p>
+            <p style="margin: 0.25rem 0;"><strong>Columnas inspeccionadas:</strong> <span id="astColsVal"
+                class="kbd-shortcut" style="word-break: break-all;"></span></p>
           </div>
         </div>
 
@@ -1018,7 +1147,7 @@
     }
 
     // Main Query Submission
-    async function submitQuery() {
+    async function submitQuery(contextMemory = null) {
       const question = document.getElementById('questionInput').value.trim();
       const synthesize_answer = document.getElementById('synthCheck').checked;
       if (!question) return;
@@ -1048,14 +1177,20 @@
       }, 2400);
 
       try {
+        const payload = {
+          question,
+          synthesize_answer,
+          role: currentRole
+        };
+        if (contextMemory) {
+          payload.context_memory = contextMemory;
+          payload.skip_clarification = true;
+        }
+
         const res = await fetch('/api/v1/query', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question,
-            synthesize_answer,
-            role: currentRole
-          })
+          body: JSON.stringify(payload)
         });
 
         const data = await res.json();
@@ -1098,14 +1233,36 @@
 
       clarification.options.forEach(opt => {
         const btn = document.createElement('button');
-        btn.className = 'clarification-btn';
-        btn.innerHTML = `
-          <span>${opt.label}</span>
-          <span class="clarification-btn-sub">Clic para ejecutar consulta precisa</span>
-        `;
+        if (opt.is_none_of_above) {
+          btn.className = 'clarification-btn clarification-btn-none';
+          btn.innerHTML = `
+            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+              <span style="font-weight: 600;">🚫 ${opt.label}</span>
+              <span class="clarification-badge-none">Búsqueda libre</span>
+            </div>
+            <span class="clarification-btn-sub">Continuar con búsqueda descriptiva general sin restringir por código</span>
+          `;
+        } else {
+          btn.className = 'clarification-btn';
+          btn.innerHTML = `
+            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+              <span style="font-weight: 600;">${opt.label}</span>
+              ${opt.code ? `<span class="badge-code">${opt.code}</span>` : ''}
+            </div>
+            <span class="clarification-btn-sub">Clic para ejecutar consulta precisa con código ${opt.code || ''}</span>
+          `;
+        }
         btn.onclick = () => {
           document.getElementById('questionInput').value = opt.rephrased_question;
-          submitQuery();
+          const contextMemory = {
+            previous_question: clarification.original_question,
+            selected_code: opt.code,
+            entity_id: opt.entity_id,
+            entity_type: opt.entity_type,
+            entity_name: opt.entity_name,
+            is_none_of_above: opt.is_none_of_above,
+          };
+          submitQuery(contextMemory);
         };
         optsElem.appendChild(btn);
       });
@@ -1345,4 +1502,5 @@
     }
   </script>
 </body>
+
 </html>

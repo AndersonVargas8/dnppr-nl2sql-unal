@@ -66,8 +66,8 @@
     "id": "DNPPr-09",
     "complexity": "Compleja",
     "category": "Graduados en egreso por sede",
-    "question": "¿Cuántos graduados registrados en la tabla egreso hubo por cada sede en el periodo_grado '2024-2S', ordenados de mayor a menor?",
-    "gold_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC;"
+    "question": "¿Cuántos graduados registrados en la tabla egreso hubo por cada sede en el periodo_grado '2021-2S', ordenados de mayor a menor?",
+    "gold_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2021-2S' GROUP BY s.sede ORDER BY total_graduados DESC;"
   },
   {
     "id": "DNPPr-10",

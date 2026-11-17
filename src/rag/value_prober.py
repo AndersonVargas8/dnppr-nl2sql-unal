@@ -720,6 +720,64 @@ class DatabaseValueProber:
         is_facultad_intent = "facultad" in question.lower()
 
         if is_facultad_intent:
+            facultades = self._get_facultades_catalog()
+            scored_facs: List[Tuple[float, float, Dict[str, Any]]] = []
+            for f in facultades:
+                base_score = self._compute_fuzzy_score(candidate_tokens, f["_norm_name"])
+                if base_score >= 72.0:
+                    rank_boost = base_score + (
+                        12.0 if detected_sede and f.get("sede") == detected_sede else 0.0
+                    )
+                    scored_facs.append((rank_boost, base_score, f))
+            scored_facs.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            candidate_facs = [
+                f for _, s, f in scored_facs[:5]
+                if s >= 75.0 and (not detected_sede or f.get("sede") == detected_sede)
+            ]
+            if len(candidate_facs) > 1:
+                options_fac: List[ClarificationOption] = []
+                clean_q = question.rstrip("?¿. \n")
+                for f in candidate_facs[:4]:
+                    code_val = str(f.get("id", ""))
+                    opt_label = f"{f['facultad']} (Código: {code_val} | {f['sede']})"
+                    opt_rephrased = f"{clean_q} en la {f['facultad']} (código {code_val})"
+                    options_fac.append(
+                        ClarificationOption(
+                            label=opt_label,
+                            code=code_val,
+                            entity_id=code_val,
+                            entity_type="facultad",
+                            entity_name=f.get("facultad"),
+                            level=None,
+                            sede=f.get("sede"),
+                            is_none_of_above=False,
+                            rephrased_question=opt_rephrased,
+                        )
+                    )
+                if len(options_fac) >= 2:
+                    options_fac.append(
+                        ClarificationOption(
+                            label="Ninguna de las anteriores",
+                            code=None,
+                            entity_id=None,
+                            entity_type="none",
+                            entity_name=None,
+                            level=None,
+                            sede=None,
+                            is_none_of_above=True,
+                            rephrased_question=f"{clean_q} (búsqueda general por texto sin restricción de código de facultad)",
+                        )
+                    )
+                    return ClarificationPayload(
+                        message=(
+                            f"Se identificaron múltiples facultades para '{' '.join(candidate_tokens)}' "
+                            f"{'en ' + detected_sede if detected_sede else 'en distintas sedes'}. "
+                            "Por favor seleccione la opción correspondiente o 'Ninguna de las anteriores':"
+                        ),
+                        entity_type="facultad",
+                        original_question=question,
+                        options=options_fac,
+                    )
             return None
 
         programas = self._get_programas_catalog()
@@ -758,34 +816,65 @@ class DatabaseValueProber:
         if len(candidate_pool) > 1:
             options: List[ClarificationOption] = []
             seen_keys = set()
+            clean_q = question.rstrip("?¿. \n")
+            clean_q_base = re.sub(
+                r"(?:para el|en el)?\s*(?:programa|carrera)\s+.*$",
+                "",
+                clean_q,
+                flags=re.IGNORECASE,
+            ).strip()
+            if not clean_q_base:
+                clean_q_base = clean_q
             for p in candidate_pool:
                 key = (p["programa"], p["nivel"], p["sede"])
                 if key in seen_keys:
                     continue
                 seen_keys.add(key)
-                opt_label = f"{p['programa']} ({p['nivel']} - {p['sede']})"
-                clean_q = question.rstrip("?¿. \n")
-                if detected_sede and detected_sede.lower().replace("sede ", "") in clean_q.lower():
-                    opt_rephrased = f"{clean_q} nivel {p['nivel']}"
+                code_val = str(p.get("id") or p.get("cod_programa") or "")
+                opt_label = f"{p['programa']} (Código: {code_val} | {p['nivel']} - {p['sede']})"
+                if detected_sede and detected_sede.lower().replace("sede ", "") in clean_q_base.lower():
+                    opt_rephrased = f"{clean_q_base} para el programa {p['programa']} (código {code_val})"
                 else:
-                    opt_rephrased = f"{clean_q} en el programa {p['programa']} nivel {p['nivel']} en {p['sede']}"
+                    opt_rephrased = f"{clean_q_base} para el programa {p['programa']} (código {code_val}) en {p['sede']}"
                 options.append(
                     ClarificationOption(
                         label=opt_label,
+                        code=code_val,
+                        entity_id=code_val,
+                        entity_type="programa",
+                        entity_name=p.get("programa"),
                         level=p.get("nivel"),
                         sede=p.get("sede"),
+                        is_none_of_above=False,
                         rephrased_question=opt_rephrased,
                     )
                 )
                 if len(options) >= 4:
                     break
             if len(options) >= 2:
+                # SIEMPRE incluir la opción "Ninguna de las anteriores"
+                none_rephrased = f"{clean_q} (búsqueda general por texto sin restricción de código de programa)"
+                options.append(
+                    ClarificationOption(
+                        label="Ninguna de las anteriores",
+                        code=None,
+                        entity_id=None,
+                        entity_type="none",
+                        entity_name=None,
+                        level=None,
+                        sede=None,
+                        is_none_of_above=True,
+                        rephrased_question=none_rephrased,
+                    )
+                )
                 return ClarificationPayload(
                     message=(
                         f"Se identificaron múltiples programas académicos para '{' '.join(candidate_tokens)}' "
                         f"{'en ' + detected_sede if detected_sede else 'en distintas sedes'} con diferentes niveles curriculares. "
-                        "Por favor seleccione la opción correspondiente:"
+                        "Por favor seleccione la opción correspondiente o 'Ninguna de las anteriores':"
                     ),
+                    entity_type="programa",
+                    original_question=question,
                     options=options,
                 )
         return None

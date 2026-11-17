@@ -3,6 +3,7 @@ Suite de Pruebas de Seguridad AST e Integración End-to-End del Motor NL2SQL (`t
 Verifica los requisitos RF-04, RF-05, RF-06, RF-07, RF-08, RF-09 y RNF-05 del prototipo DNPPr (UNAL).
 """
 
+import time
 import pytest
 
 from src.engine.nl2sql_engine import NL2SQLEngine
@@ -159,5 +160,84 @@ def test_4_verify_filter_ids_exist_and_unwanted_sede():
     # 4. Sede solicitada explícitamente
     res4 = verify_filter_ids_exist(sql_unwanted_sede, db, question="numero de matriculados en bogota para el programa nutricion")
     assert res4.is_valid
+
+
+def test_5_conversational_memory_and_clarification_none_of_above():
+    """
+    Verifica que:
+    1. DatabaseValueProber.detect_ambiguities retorne opciones con código/ID y
+       SIEMPRE incluya la opción 'Ninguna de las anteriores' con is_none_of_above=True.
+    2. Cuando una pregunta ambigua entra al motor, se active needs_clarification=True
+       y se guarde el contexto en conversation_memory[user_id].
+    3. Si el usuario complementa su respuesta indicando el código o el número de opción,
+       el motor reutilice la memoria previa, vincule el código y continúe sin volver a preguntar.
+    4. Si el usuario responde 'ninguna de las anteriores', el motor marque is_none_of_above=True
+       y busque por texto general sin restringir por ID inventado.
+    """
+    from src.schemas.query import QueryRequest
+
+    engine = NL2SQLEngine()
+    prober = engine.value_prober
+
+    # 1. Verificación de opciones con códigos y "Ninguna de las anteriores"
+    clarif = prober.detect_ambiguities("numero de matriculados por periodo entre 2022 y 2025 para el programa nutricion")
+    assert clarif is not None
+    assert len(clarif.options) >= 2
+    for opt in clarif.options[:-1]:
+        assert opt.code is not None, f"La opción {opt.label} debe tener código"
+        assert opt.entity_id is not None
+        assert not opt.is_none_of_above
+
+    last_opt = clarif.options[-1]
+    assert last_opt.is_none_of_above is True
+    assert "Ninguna de las anteriores" in last_opt.label
+    assert last_opt.code is None
+
+    # 2. Guardado en memoria conversacional tras needs_clarification
+    test_user = "test_user_mem"
+    req1 = QueryRequest(
+        question="numero de matriculados por periodo entre 2022 y 2025 para el programa nutricion",
+        user_id=test_user,
+        synthesize_answer=False,
+    )
+    res1 = engine.run(req1)
+    assert res1.needs_clarification is True
+    assert test_user in engine.conversation_memory
+    assert engine.conversation_memory[test_user]["clarification"] is not None
+
+    # 3. Resolución complementaria por código en memoria conversacional
+    req2 = QueryRequest(
+        question="PRE211",
+        user_id=test_user,
+        synthesize_answer=False,
+    )
+    resolved_q, skip_c, forced = engine._resolve_conversational_context(
+        question=req2.question,
+        user_id=req2.user_id,
+        context_memory=req2.context_memory,
+        skip_clarification=req2.skip_clarification,
+    )
+    assert skip_c is True
+    assert forced is not None
+    assert forced.get("code") == "PRE211"
+    assert forced.get("is_none_of_above") is False
+    assert test_user not in engine.conversation_memory
+
+    # 4. Resolución de "ninguna de las anteriores"
+    engine.conversation_memory[test_user] = {
+        "original_question": "numero de matriculados por periodo entre 2022 y 2025 para el programa nutricion",
+        "clarification": clarif,
+        "timestamp": time.time(),
+    }
+    resolved_q_none, skip_c_none, forced_none = engine._resolve_conversational_context(
+        question="ninguna de las anteriores",
+        user_id=test_user,
+        context_memory=None,
+        skip_clarification=False,
+    )
+    assert skip_c_none is True
+    assert forced_none is not None
+    assert forced_none.get("is_none_of_above") is True
+    assert test_user not in engine.conversation_memory
 
 

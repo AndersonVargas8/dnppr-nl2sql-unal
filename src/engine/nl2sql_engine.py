@@ -10,7 +10,7 @@ Implementa los requisitos RF-04, RF-07, RF-08, RF-09, RNF-01 y RNF-04 del diseñ
 import json
 import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pymysql
 import requests
@@ -80,7 +80,7 @@ ORDER BY total_estudiantes DESC;
 ```
 
 Ejemplo 4 (Consulta de matriculados de una carrera específica con periodo corto YYYY-P y Active Value Grounding):
-Pregunta: Matriculados del programa de pregrado de enfermeria en 2024-2
+Pregunta: Matriculados del programa de pregrado de enfermeria en 2021-2
 Valores encontrados en BD: id='PRE105', programa='Enfermería', nivel='Pregrado', sede='Sede Bogotá'
 SQL:
 ```sql
@@ -91,7 +91,7 @@ SELECT
 FROM matricula AS m
 JOIN programa AS p ON m.programa_id = p.id
 WHERE p.id = 'PRE105'
-  AND m.periodo LIKE '2024-2S%'
+  AND m.periodo LIKE '2021-2S%'
   AND m.cancelacion = 0
 GROUP BY p.programa, m.periodo;
 ```
@@ -129,7 +129,7 @@ GROUP BY f.facultad, s.sede;
 ```
 
 Ejemplo 7 (Egresados en un periodo específico por sede y facultad):
-Pregunta: egresados en el periodo 2024-2S por sede y facultad
+Pregunta: egresados en el periodo 2024-1S por sede y facultad
 SQL:
 ```sql
 SELECT
@@ -141,7 +141,7 @@ JOIN historia_academica AS ha ON e.historia_academica_id = ha.id
 JOIN programa AS p ON ha.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 JOIN sede AS s ON f.sede_id = s.id
-WHERE e.periodo_grado = '2024-2S'
+WHERE e.periodo_grado = '1S'
 GROUP BY s.sede, f.facultad
 ORDER BY total_egresados DESC;
 ```
@@ -198,6 +198,7 @@ class NL2SQLEngine:
         self.synthesis_model = synthesis_model
         self.max_attempts = max_attempts
         self.ollama_timeout = ollama_timeout
+        self.conversation_memory: Dict[str, Dict[str, Any]] = {}
 
     def _build_sql_generation_prompt(
         self,
@@ -227,8 +228,8 @@ class NL2SQLEngine:
             "4. CANONIZACIÓN ESTRICTA DE PERIODOS Y VIGENCIAS (FORMATO OFICIAL `YYYY-1S` / `YYYY-2S`):\n"
             "    - Las columnas de periodo académico como `matricula.periodo`, `egreso.periodo_grado`, "
             "`periodo`, `apertura`, `convocatoria`, `periodo_grado`, `periodo_egreso` y `periodo_bloqueo` deben expresarse "
-            "OBLIGATORIAMENTE en formato canónico `YYYY-1S` o `YYYY-2S` (ej. `'2024-2S'`). NUNCA uses números romanos "
-            "(`I`, `II`) ni periodos sin letra final (`'2024-2'`). Puedes usar igualdad exacta `= '2024-2S'` o `LIKE '2024-2S%'`.\n"
+            "OBLIGATORIAMENTE en formato canónico `YYYY-1S` o `YYYY-2S` (ej. `'2021-2S'`). NUNCA uses números romanos "
+            "(`I`, `II`) ni periodos sin letra final (`'2021-2'`). Puedes usar igualdad exacta `= '2021-2S'` o `LIKE '2021-2S%'`.\n"
             "    - Para rangos entre años (ej. 'entre 2022 y 2025'), incluye todos los periodos del rango mediante "
             "`m.periodo BETWEEN '2022-1S' AND '2025-2S'` (o `m.periodo >= '2022-1S' AND m.periodo <= '2025-2S'`).\n"
             "5. REGLA DE USO DE IDs DE CATÁLOGO: Cuando la sección `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
@@ -384,8 +385,8 @@ class NL2SQLEngine:
     def _normalize_period_expressions(cls, text: str) -> str:
         """
         Normaliza cualquier mención de periodo o cohorte semestral
-        (ej. '2024-II', '2024 ii', '2024-2', '2024 2', '2024-2s', '2018 2')
-        a la forma canónica oficial 'YYYY-1S' o 'YYYY-2S' (ej. '2024-2S').
+        (ej. '2024-II', '2024 ii', '2024-1', '2024 1', '2024-1s', '2018 1')
+        a la forma canónica oficial 'YYYY-1S' o 'YYYY-2S' (ej. '2024-1S').
         Si la mención contiene sufijo explícito 'I' (intersemestral) o 'A' (anual),
         o si el texto contiene 'intersemestral'/'anual', conserva dicho sufijo.
         """
@@ -413,6 +414,120 @@ class NL2SQLEngine:
         pattern = r"\b(19\d{2}|20\d{2})[\s\-]+(II|I|[12])(?:[\s\-]*([SIAIsia]))?\b"
         return re.sub(pattern, _repl, text, flags=re.IGNORECASE)
 
+    def _resolve_conversational_context(
+        self,
+        question: str,
+        user_id: Optional[str] = None,
+        context_memory: Optional[Dict[str, Any]] = None,
+        skip_clarification: bool = False,
+    ) -> Tuple[str, bool, Optional[Dict[str, Any]]]:
+        """
+        Resuelve la memoria conversacional cuando el usuario responde a una ambigüedad previa:
+        - Si se suministra `context_memory` explícito (ej. desde clic en la interfaz web).
+        - Si existe un contexto pendiente en `self.conversation_memory[user_id]` y la respuesta
+          es una selección de opción ('1', 'opcion 1', código 'PRE211', 'ninguna de las anteriores', etc.).
+        Retorna:
+          (pregunta_resuelta, skip_clarification_efectivo, info_entidad_forzada)
+        """
+        # Caso 1: context_memory provisto explícitamente en el request
+        if context_memory:
+            is_none = bool(context_memory.get("is_none_of_above"))
+            selected_code = context_memory.get("selected_code") or context_memory.get("entity_id")
+            entity_type = context_memory.get("entity_type") or "programa"
+            entity_name = context_memory.get("entity_name")
+            prev_q = context_memory.get("previous_question") or question
+
+            if user_id and user_id in self.conversation_memory:
+                self.conversation_memory.pop(user_id, None)
+
+            if is_none:
+                forced_info = {
+                    "is_none_of_above": True,
+                    "entity_type": entity_type,
+                    "entity_name": entity_name,
+                }
+                return prev_q, True, forced_info
+            elif selected_code:
+                forced_info = {
+                    "is_none_of_above": False,
+                    "code": str(selected_code),
+                    "entity_type": entity_type,
+                    "entity_name": entity_name,
+                }
+                return question, True, forced_info
+
+        # Caso 2: Memoria en sesión en memoria indexada por user_id
+        if user_id and user_id in self.conversation_memory:
+            saved = self.conversation_memory[user_id]
+            if time.time() - saved.get("timestamp", 0) <= 1800:
+                clarif = saved.get("clarification")
+                orig_q = saved.get("original_question", question)
+                clean_in = question.strip().lower()
+
+                # ¿El usuario respondió "ninguna" / "ninguna de las anteriores"?
+                if any(w in clean_in for w in ("ningun", "ninguna", "ninguno")):
+                    self.conversation_memory.pop(user_id, None)
+                    forced_info = {
+                        "is_none_of_above": True,
+                        "entity_type": getattr(clarif, "entity_type", "programa"),
+                    }
+                    return orig_q, True, forced_info
+
+                # ¿El usuario ingresó un código específico (ej. "PRE211", "POS444", "201")?
+                if clarif and hasattr(clarif, "options"):
+                    for opt in clarif.options:
+                        if opt.code and opt.code.lower() in clean_in:
+                            self.conversation_memory.pop(user_id, None)
+                            forced_info = {
+                                "is_none_of_above": False,
+                                "code": opt.code,
+                                "entity_type": opt.entity_type or "programa",
+                                "entity_name": opt.entity_name,
+                                "level": opt.level,
+                                "sede": opt.sede,
+                            }
+                            return opt.rephrased_question, True, forced_info
+
+                    # ¿El usuario seleccionó por número de opción (ej. "1", "opción 1", "la 1", "primera")?
+                    num_match = re.search(r"\b([1-9])\b", clean_in)
+                    if num_match:
+                        idx = int(num_match.group(1)) - 1
+                        if 0 <= idx < len(clarif.options):
+                            opt = clarif.options[idx]
+                            self.conversation_memory.pop(user_id, None)
+                            if opt.is_none_of_above:
+                                forced_info = {
+                                    "is_none_of_above": True,
+                                    "entity_type": getattr(clarif, "entity_type", "programa"),
+                                }
+                                return orig_q, True, forced_info
+                            else:
+                                forced_info = {
+                                    "is_none_of_above": False,
+                                    "code": opt.code,
+                                    "entity_type": opt.entity_type or "programa",
+                                    "entity_name": opt.entity_name,
+                                    "level": opt.level,
+                                    "sede": opt.sede,
+                                }
+                                return opt.rephrased_question, True, forced_info
+
+                    # ¿El usuario mencionó el nivel específico (ej. "pregrado", "posgrado", "maestría")?
+                    for opt in clarif.options:
+                        if opt.level and opt.level.lower() in clean_in:
+                            self.conversation_memory.pop(user_id, None)
+                            forced_info = {
+                                "is_none_of_above": False,
+                                "code": opt.code,
+                                "entity_type": opt.entity_type or "programa",
+                                "entity_name": opt.entity_name,
+                                "level": opt.level,
+                                "sede": opt.sede,
+                            }
+                            return opt.rephrased_question, True, forced_info
+
+        return question, skip_clarification, None
+
     def process_question(
         self,
         question: str,
@@ -420,6 +535,8 @@ class NL2SQLEngine:
         max_attempts: Optional[int] = None,
         role: str = "auditor",
         skip_clarification: bool = False,
+        user_id: Optional[str] = "dnppr_analyst",
+        context_memory: Optional[Dict[str, Any]] = None,
     ) -> QueryResponse:
         """
         Ejecuta el flujo completo de traducción NL2SQL, validación AST, ejecución en MariaDB,
@@ -427,7 +544,19 @@ class NL2SQLEngine:
         """
         t_start = time.perf_counter()
         limit_attempts = max_attempts or self.max_attempts
-        clean_question = self._normalize_period_expressions(question.strip())
+
+        # Resolución de memoria conversacional para desambiguación interactiva
+        (
+            resolved_question,
+            effective_skip_clarification,
+            forced_info,
+        ) = self._resolve_conversational_context(
+            question=question,
+            user_id=user_id,
+            context_memory=context_memory,
+            skip_clarification=skip_clarification,
+        )
+        clean_question = self._normalize_period_expressions(resolved_question.strip())
 
         # Paso 1: Vinculación Semántica y Reparación de Conectividad en Grafo
         t_sl_start = time.perf_counter()
@@ -441,7 +570,9 @@ class NL2SQLEngine:
         t_vp_start = time.perf_counter()
         probed_values_context, probed_matches, clarification_payload = (
             self.value_prober.probe_entities_with_details(
-                clean_question, retrieved_tables, skip_clarification=skip_clarification
+                clean_question,
+                retrieved_tables,
+                skip_clarification=effective_skip_clarification,
             )
         )
         value_probing_ms = round((time.perf_counter() - t_vp_start) * 1000.0, 2)
@@ -455,6 +586,53 @@ class NL2SQLEngine:
         if any("sede:" in m for m in probed_matches) and "sede" not in retrieved_tables:
             extra_tables_needed.append("sede")
 
+        # Aplicación de reglas y amarres derivados de memoria conversacional
+        if forced_info:
+            if forced_info.get("is_none_of_above"):
+                etype = forced_info.get("entity_type", "programa")
+                # Eliminar del bloque de sondeo cualquier sugerencia de ID para esta entidad rechazada
+                clean_lines: List[str] = []
+                skip_block = False
+                for line in probed_values_context.split("\n"):
+                    if f"Catálogo `{etype}`" in line or f"Catálogo {etype}" in line:
+                        skip_block = True
+                        continue
+                    if skip_block and line.strip().startswith("-- Catálogo"):
+                        skip_block = False
+                    if not skip_block:
+                        clean_lines.append(line)
+                probed_values_context = "\n".join(clean_lines).strip()
+
+                none_rule = (
+                    f"-- REGLA VINCULANTE DE DESAMBIGUACIÓN (NINGUNA DE LAS ANTERIORES):\n"
+                    f"-- El usuario rechazó las opciones específicas de catálogo y seleccionó 'Ninguna de las anteriores'.\n"
+                    f"-- ESTÁ TERMINANTEMENTE PROHIBIDO filtrar por un código o ID específico de {etype} (ej. {etype}.id = '...'). NUNCA uses 'PRE211' ni ningún ID de programa.\n"
+                    f"-- En su lugar, debes filtrar OBLIGATORIAMENTE usando LIKE descriptivo sobre el nombre textual "
+                    f"(ej. `p.programa LIKE '%nutricion%'`) o no agregues restricciones de {etype}."
+                )
+                probed_values_context = (probed_values_context + "\n" + none_rule).strip()
+            elif forced_info.get("code"):
+                code = forced_info["code"]
+                etype = forced_info.get("entity_type", "programa")
+                ename = forced_info.get("entity_name", "")
+                level_name = forced_info.get("level")
+                sede_name = forced_info.get("sede")
+                id_col = "p.id" if etype == "programa" else ("f.id" if etype == "facultad" else "id")
+                confirmed_rule = (
+                    f"-- VALOR REAL CONFIRMADO POR EL USUARIO EN DESAMBIGUACIÓN (FILTRAR OBLIGATORIAMENTE POR ESTE ID EXACTO):\n"
+                    f"-- Catálogo `{etype}`: id='{code}', {etype}='{ename}'"
+                    f"{', nivel=' + repr(level_name) if level_name else ''}"
+                    f"{', sede=' + repr(sede_name) if sede_name else ''}\n"
+                    f"-- REGLA VINCULANTE: En la cláusula WHERE, filtra obligatoriamente por `{id_col} = '{code}'`."
+                )
+                if probed_values_context:
+                    probed_values_context = confirmed_rule + "\n" + probed_values_context
+                else:
+                    probed_values_context = "-- VALORES REALES ENCONTRADOS EN LA BASE DE DATOS:\n" + confirmed_rule
+                probed_matches.append(f"{etype} (confirmado): {ename} (id='{code}')")
+                if etype not in extra_tables_needed and etype not in retrieved_tables:
+                    extra_tables_needed.append(etype)
+
         if extra_tables_needed:
             all_tables = list(dict.fromkeys(retrieved_tables + extra_tables_needed))
             connected_tables, bridge_tables = self.schema_linker.repair_subgraph_connectivity(
@@ -465,6 +643,12 @@ class NL2SQLEngine:
 
         # Desambiguación Interactiva (Human-in-the-Loop)
         if clarification_payload is not None:
+            if user_id:
+                self.conversation_memory[user_id] = {
+                    "original_question": clean_question,
+                    "clarification": clarification_payload,
+                    "timestamp": time.time(),
+                }
             elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             pipe_trace: Optional[PipelineTrace] = None
             if role == "auditor":
@@ -530,7 +714,8 @@ class NL2SQLEngine:
             extracted_sql = self.sql_validator.extract_clean_sql(raw_llm_output)
 
             # 2a. Validación estática AST con SQLGlot
-            validation = self.sql_validator.validate(raw_llm_output)
+            allow_prog_like = bool(forced_info and forced_info.get("is_none_of_above"))
+            validation = self.sql_validator.validate(raw_llm_output, allow_program_like=allow_prog_like)
             total_sql_gen_ast_time += (time.perf_counter() - t_sql_start)
 
             if not validation.is_valid or not validation.sanitized_sql:
@@ -649,6 +834,9 @@ class NL2SQLEngine:
                 },
             )
 
+        if execution_succeeded and user_id and user_id in self.conversation_memory:
+            self.conversation_memory.pop(user_id, None)
+
         return QueryResponse(
             question=question,
             sql=final_sql,
@@ -673,4 +861,6 @@ class NL2SQLEngine:
             max_attempts=request.max_retries,
             role=request.role,
             skip_clarification=request.skip_clarification,
+            user_id=request.user_id,
+            context_memory=request.context_memory,
         )
