@@ -292,7 +292,11 @@ class ASTSQLValidator:
                         else (
                             " Sugerencia: la causal de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
                             if col_low in ("causa", "causal", "causa_bloqueo", "motivo") and real_table == "bloqueo"
-                            else ""
+                            else (
+                                " Sugerencia: la tabla 'genero' NO tiene columna 'genero'; sus columnas son 'id' ('F', 'M', 'NB', 'ND', 'T') y 'descripcion' ('Femenino', 'Masculino'). Para filtrar mujeres use `pe.genero_id = 'F'` o `g.descripcion = 'Femenino'`."
+                                if col_low == "genero" and real_table == "genero"
+                                else ""
+                            )
                         )
                     )
                     return ValidationResult(
@@ -317,13 +321,18 @@ class ASTSQLValidator:
                     )
                     has_activo = any("activo" in self.table_columns_map[t] for t in referenced_tables)
                     has_bloqueo = "bloqueo" in referenced_tables
+                    has_genero = "genero" in referenced_tables
                     hint = (
                         " Sugerencia: la tabla consultada no tiene columna 'estado'; para filtrar registros activos use `WHERE activo = 1`."
                         if col_low == "estado" and has_activo
                         else (
                             " Sugerencia: la causal o motivo de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
                             if col_low in ("causa", "causal", "causa_bloqueo", "motivo") and has_bloqueo
-                            else ""
+                            else (
+                                " Sugerencia: la tabla 'genero' NO tiene columna 'genero'; sus columnas son 'id' ('F', 'M', 'NB', 'ND', 'T') y 'descripcion' ('Femenino', 'Masculino'). Para filtrar mujeres use `pe.genero_id = 'F'` o `g.descripcion = 'Femenino'`."
+                                if col_low == "genero" and has_genero
+                                else ""
+                            )
                         )
                     )
                     return ValidationResult(
@@ -409,6 +418,27 @@ class ASTSQLValidator:
                             "ya que los nombres oficiales contienen espacios múltiples. "
                             "Use obligatoriamente el identificador exacto `p.id = '...'` o `programa_id = '...'` "
                             "indicado en la sección VALORES REALES ENCONTRADOS EN LA BASE DE DATOS."
+                        ),
+                        root_node=root_name,
+                    )
+
+        # 5f. Regla AST de Unión Asignatura-UAB: rechazar u.id = a.cod_uab para exigir u.cod_uab = a.cod_uab
+        for eq_node in root_expr.find_all(exp.EQ):
+            left, right = eq_node.left, eq_node.right
+            if isinstance(left, exp.Column) and isinstance(right, exp.Column):
+                l_col, r_col = left.name.lower(), right.name.lower()
+                l_tbl = alias_to_table.get(left.table.lower() if left.table else "", "")
+                r_tbl = alias_to_table.get(right.table.lower() if right.table else "", "")
+                if (l_col == "id" and l_tbl == "uab" and r_col == "cod_uab") or (
+                    r_col == "id" and r_tbl == "uab" and l_col == "cod_uab"
+                ):
+                    return ValidationResult(
+                        is_valid=False,
+                        sanitized_sql=None,
+                        error_type="SCHEMA_MISMATCH",
+                        error_message=(
+                            "Para unir la tabla 'asignatura' con 'uab', la columna correspondiente en 'uab' "
+                            "es `u.cod_uab` (código oficial de la unidad), NUNCA `u.id`. Use `ON u.cod_uab = a.cod_uab`."
                         ),
                         root_node=root_name,
                     )

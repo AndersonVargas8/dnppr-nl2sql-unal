@@ -13,7 +13,7 @@
     "first_pass_ex_pct": 90.0,
     "recovered_by_self_correction_count": 1,
     "recovered_by_self_correction_pct": 10.0,
-    "average_latency_ms": 10289.01,
+    "average_latency_ms": 10183.75,
     "average_schema_reduction_pct": 76.8
   },
   "complexity_breakdown": {
@@ -55,7 +55,7 @@
         "trayectoria_academica"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 13665.12,
+      "latency_ms": 13017.5,
       "error": null
     },
     {
@@ -64,7 +64,7 @@
       "category": "Agrupación por nivel académico",
       "question": "¿Cuántos programas curriculares activos hay por cada nivel académico (columna nivel), ordenados de mayor a menor?",
       "gold_sql": "SELECT n.nivel, COUNT(p.id) AS total_programas FROM programa AS p JOIN nivel AS n ON p.nivel_id = n.id WHERE p.activo = 1 GROUP BY n.nivel ORDER BY total_programas DESC;",
-      "predicted_sql": "SELECT n.nivel AS nivel, COUNT(DISTINCT p.id) AS total_programas_activos FROM programa AS p JOIN nivel AS n ON p.nivel_id = n.id WHERE p.activo = 1 GROUP BY n.nivel ORDER BY total_programas_activos DESC LIMIT 500;",
+      "predicted_sql": "SELECT n.nivel AS nivel, COUNT(DISTINCT p.id) AS total_programas_activos FROM nivel AS n JOIN programa AS p ON n.id = p.nivel_id WHERE p.activo = 1 GROUP BY n.nivel ORDER BY total_programas_activos DESC LIMIT 500;",
       "execution_match": true,
       "attempts_count": 1,
       "recovered_by_self_correction": false,
@@ -78,7 +78,7 @@
         "plan"
       ],
       "schema_reduction_pct": 80.0,
-      "latency_ms": 8862.02,
+      "latency_ms": 15097.56,
       "error": null
     },
     {
@@ -87,7 +87,7 @@
       "category": "Agrupación organizacional por sede",
       "question": "¿Cuántas facultades tiene registradas cada sede de la universidad, ordenadas de mayor a menor cantidad de facultades?",
       "gold_sql": "SELECT s.sede, COUNT(f.id) AS total_facultades FROM facultad AS f JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_facultades DESC;",
-      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT f.facultad) AS total_facultades FROM sede AS s JOIN facultad AS f ON s.id = f.sede_id GROUP BY s.sede ORDER BY total_facultades DESC LIMIT 500;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT f.id) AS total_facultades FROM sede AS s JOIN facultad AS f ON s.id = f.sede_id GROUP BY s.sede ORDER BY total_facultades DESC LIMIT 500;",
       "execution_match": true,
       "attempts_count": 1,
       "recovered_by_self_correction": false,
@@ -101,7 +101,7 @@
         "historia_academica"
       ],
       "schema_reduction_pct": 80.0,
-      "latency_ms": 8639.94,
+      "latency_ms": 6087.33,
       "error": null
     },
     {
@@ -126,7 +126,7 @@
         "facultad"
       ],
       "schema_reduction_pct": 72.0,
-      "latency_ms": 12073.35,
+      "latency_ms": 16503.72,
       "error": null
     },
     {
@@ -150,7 +150,7 @@
         "tipo_subacceso"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 10857.3,
+      "latency_ms": 9075.33,
       "error": null
     },
     {
@@ -174,7 +174,7 @@
         "linea_acta"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 10893.37,
+      "latency_ms": 10899.34,
       "error": null
     },
     {
@@ -197,7 +197,7 @@
         "matricula"
       ],
       "schema_reduction_pct": 80.0,
-      "latency_ms": 2847.36,
+      "latency_ms": 2861.68,
       "error": null
     },
     {
@@ -221,7 +221,7 @@
         "tipo_subacceso"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 12719.48,
+      "latency_ms": 10705.5,
       "error": null
     },
     {
@@ -230,7 +230,7 @@
       "category": "Graduados en egreso por sede",
       "question": "¿Cuántos graduados registrados en la tabla egreso hubo por cada sede en el periodo_grado '2024-2S', ordenados de mayor a menor?",
       "gold_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC;",
-      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC LIMIT 500;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON e.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC LIMIT 500;",
       "execution_match": true,
       "attempts_count": 1,
       "recovered_by_self_correction": false,
@@ -246,7 +246,7 @@
         "facultad"
       ],
       "schema_reduction_pct": 72.0,
-      "latency_ms": 11695.89,
+      "latency_ms": 9735.15,
       "error": null
     },
     {
@@ -255,7 +255,7 @@
       "category": "Unidades Académicas Básicas y asignaturas por sede",
       "question": "¿Cuántas asignaturas están asociadas a las Unidades Académicas Básicas (uab) de cada sede, mostrando el nombre de la sede y el total de asignaturas de mayor a menor?",
       "gold_sql": "SELECT s.sede, COUNT(a.id) AS total_asignaturas FROM asignatura AS a JOIN uab AS u ON a.cod_uab = u.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC;",
-      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(a.id) AS total_asignaturas FROM uab AS u JOIN asignatura AS a ON u.cod_uab = a.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC LIMIT 500;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(a.id) AS total_asignaturas FROM asignatura AS a JOIN uab AS u ON a.cod_uab = u.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC LIMIT 500;",
       "execution_match": true,
       "attempts_count": 1,
       "recovered_by_self_correction": false,
@@ -269,7 +269,7 @@
         "plan"
       ],
       "schema_reduction_pct": 80.0,
-      "latency_ms": 10636.28,
+      "latency_ms": 7854.4,
       "error": null
     }
   ]

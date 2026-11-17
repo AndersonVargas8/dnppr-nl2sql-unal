@@ -8,6 +8,7 @@ Implementa los requisitos RF-04, RF-07, RF-08, RF-09, RNF-01 y RNF-04 del diseñ
 """
 
 import json
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -102,6 +103,23 @@ FROM bloqueo AS b
 JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id
 WHERE tb.bloqueo = 'Reserva de cupo.';
 ```
+
+Ejemplo 6 (Egresados por género y facultad de una cohorte de ingreso específica):
+Pregunta: egresados mujeres en la facultad de derecho de la cohorte 2018-2
+Valores encontrados en BD: facultad id=2053, facultad='Facultad De Derecho, Ciencias Políticas Y Sociales', sede='Sede Bogotá'
+SQL:
+```sql
+SELECT
+  COUNT(DISTINCT e.id) AS total_egresadas
+FROM egreso AS e
+JOIN historia_academica AS ha ON e.historia_academica_id = ha.id
+JOIN persona AS pe ON ha.persona_id = pe.id
+JOIN programa AS p ON e.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+WHERE f.id = 2053
+  AND pe.genero_id = 'F'
+  AND e.apertura LIKE '2018-2%';
+```
 """.strip()
 
 
@@ -185,7 +203,16 @@ class NL2SQLEngine:
             "(BIT/TINYINT) usa SIEMPRE números enteros `1` o `0` (ej. `programa.activo = 1`, NUNCA `programa.activo = 'Activo'`).\n"
             "10. En la tabla `tipo_bloqueo`, la columna que contiene el texto de la causal se llama exactamente `bloqueo` "
             "(ej. `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.'`).\n"
-            "11. Para unir `asignatura` con `uab`, la relación es `ON a.cod_uab = u.cod_uab` (usando el código de unidad `cod_uab`, NO `u.id`)."
+            "11. Para unir `asignatura` con `uab`, la relación es `ON a.cod_uab = u.cod_uab` (usando el código de unidad `cod_uab`, NO `u.id`).\n"
+            "12. REGLA DE GÉNERO Y DEMOGRAFÍA (`persona` y `genero`): La tabla `genero` NO tiene una columna llamada "
+            "`genero`. Sus únicas columnas son `id` (`'F'`, `'M'`, `'NB'`, `'ND'`, `'T'`) y `descripcion` (`'Femenino'`, "
+            "`'Masculino'`, `'No Binario'`, `'No Disponible'`, `'Transgénero'`). Para filtrar por mujeres u hombres, "
+            "usa `pe.genero_id = 'F'` (o `g.descripcion = 'Femenino'`), y NUNCA escribas `g.genero`.\n"
+            "13. REGLA DE EGRESADOS POR COHORTE DE INGRESO: Cuando la consulta pregunte por egresados de una cohorte específica "
+            "(ej. 'egresados ... de la cohorte 2018 2' o 'cohorte 2018-2'), filtra usando la tabla `egreso` unida con "
+            "`historia_academica` (`e.historia_academica_id = ha.id`), `persona` (`ha.persona_id = pe.id`), `programa` (`e.programa_id = p.id`) "
+            "y `facultad` (`p.facultad_id = f.id`), aplicando el filtro de cohorte sobre `e.apertura LIKE '2018-2%'` "
+            "(o `ha.apertura LIKE '2018-2%'`)."
         )
 
         prompt_parts = [
@@ -208,8 +235,9 @@ class NL2SQLEngine:
                     f"  Diagnóstico de error: {att.error_detail}"
                 )
             history_lines.append(
-                "\nGenera una NUEVA sentencia SQL corregida que utilice únicamente los nombres exactos "
-                "de tablas y columnas indicados en el diagnóstico (solo bloque ```sql ... ```):"
+                "\nADVERTENCIA ESTRICTA DE AUTOCORRECCIÓN: Está terminantemente PROHIBIDO volver a utilizar "
+                "la columna o expresión inválida señalada arriba. Revisa con atención las columnas válidas indicadas "
+                "en el diagnóstico y genera una NUEVA sentencia SQL corregida utilizando EXCLUSIVAMENTE columnas existentes (solo bloque ```sql ... ```):"
             )
             prompt_parts.append("\n".join(history_lines))
         else:
@@ -283,6 +311,16 @@ class NL2SQLEngine:
             num_ctx=4096,
         )
 
+    @staticmethod
+    def _normalize_period_expressions(text: str) -> str:
+        """
+        Transforma mediante expresión regular cualquier mención de periodo o cohorte
+        separada por espacio o guion (ej. '2018 2', '2024 1') a la forma canónica 'YYYY-P' (ej. '2018-2').
+        """
+        if not text:
+            return ""
+        return re.sub(r"\b(19\d{2}|20\d{2})[\s\-]+([12])([A-Za-z]?)\b", r"\1-\2\3", text)
+
     def process_question(
         self,
         question: str,
@@ -295,14 +333,15 @@ class NL2SQLEngine:
         """
         t_start = time.perf_counter()
         limit_attempts = max_attempts or self.max_attempts
+        clean_question = self._normalize_period_expressions(question.strip())
 
         # Paso 1: Vinculación Semántica y Reparación de Conectividad en Grafo
-        retrieved_schema = self.schema_linker.retrieve(question)
+        retrieved_schema = self.schema_linker.retrieve(clean_question)
         ddl_context = retrieved_schema.ddl_context
         retrieved_tables = retrieved_schema.tables
 
         # Paso 1b: Sondeo Activo de Catálogos (Active Value Grounding con Fuzzy Matching)
-        probed_values_context = self.value_prober.probe_entities(question, retrieved_tables)
+        probed_values_context = self.value_prober.probe_entities(clean_question, retrieved_tables)
 
         attempts_trace: List[AttemptTrace] = []
         final_sql: str = ""
@@ -313,7 +352,7 @@ class NL2SQLEngine:
         # Paso 2: Generación SQL + Bucle de Auto-Corrección (Self-Correction Loop)
         for attempt_idx in range(1, limit_attempts + 1):
             prompt = self._build_sql_generation_prompt(
-                question=question,
+                question=clean_question,
                 ddl_context=ddl_context,
                 probed_values_context=probed_values_context,
                 previous_attempts=attempts_trace if attempts_trace else None,
@@ -384,7 +423,7 @@ class NL2SQLEngine:
         nl_answer: Optional[str] = None
         if synthesize_answer:
             nl_answer = self.synthesize_natural_language_answer(
-                question=question,
+                question=clean_question,
                 executed_sql=final_sql,
                 rows=final_rows,
                 total_row_count=len(final_rows),

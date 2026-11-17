@@ -96,6 +96,17 @@ class DatabaseValueProber:
         "graduado",
         "egresados",
         "egresado",
+        "egresadas",
+        "egresada",
+        "mujeres",
+        "mujer",
+        "hombres",
+        "hombre",
+        "femenino",
+        "masculino",
+        "genero",
+        "generos",
+        "sexo",
         "admitidos",
         "admitido",
         "promedio",
@@ -225,6 +236,16 @@ class DatabaseValueProber:
         self._catalog_cache: Dict[str, List[Dict[str, Any]]] = {}
 
     @classmethod
+    def normalize_period_expressions(cls, text: str) -> str:
+        """
+        Normaliza cualquier mención de periodo o cohorte separada por espacio o guion
+        (ej. '2018 2', '2024 1', '2018-2') a la forma canónica 'YYYY-P' (ej. '2018-2').
+        """
+        if not text:
+            return ""
+        return re.sub(r"\b(19\d{2}|20\d{2})[\s\-]+([12])([A-Za-z]?)\b", r"\1-\2\3", text)
+
+    @classmethod
     def _normalize_text(cls, text: str) -> str:
         """
         Convierte a minúsculas, elimina tildes/diacríticos mediante NFKD, limpia signos
@@ -232,9 +253,9 @@ class DatabaseValueProber:
         """
         if not text:
             return ""
-        lowered = text.lower().strip()
-        # Eliminar patrones de periodo (ej. 2024-2, 2025-1S)
-        lowered = re.sub(r"\b20\d{2}-[12][a-z]?\b", " ", lowered)
+        lowered = cls.normalize_period_expressions(text.lower().strip())
+        # Eliminar patrones de periodo (ej. 2024-2, 2025-1S, 2018-2)
+        lowered = re.sub(r"\b(19\d{2}|20\d{2})-[12][a-z]?\b", " ", lowered)
         # Normalización Unicode NFKD sin marcas diacríticas
         decomposed = unicodedata.normalize("NFKD", lowered)
         no_accents = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
@@ -317,14 +338,25 @@ class DatabaseValueProber:
         query_phrase = " ".join(query_tokens)
         if HAS_RAPIDFUZZ and rf_fuzz is not None:
             tset_score = float(rf_fuzz.token_set_ratio(query_phrase, target_norm))
+            if hasattr(rf_fuzz, "partial_token_set_ratio"):
+                partial_score = float(rf_fuzz.partial_token_set_ratio(query_phrase, target_norm))
+            elif hasattr(rf_fuzz, "partial_ratio"):
+                partial_score = float(rf_fuzz.partial_ratio(query_phrase, target_norm))
+            else:
+                partial_score = tset_score
+            hybrid_ratio = max(tset_score, (0.4 * tset_score) + (0.6 * partial_score))
         else:
-            tset_score = float(SequenceMatcher(None, query_phrase, target_norm).ratio() * 100.0)
+            hybrid_ratio = float(SequenceMatcher(None, query_phrase, target_norm).ratio() * 100.0)
 
-        # Bonificación por especificidad (menor diferencia de longitud en tokens)
+        # Si la cobertura de tokens de consulta es muy alta (>= 90%) o partial_score es 100%,
+        # la penalización por tokens extra debe ser mínima para facultades compuestas
         extra_tokens = max(0, len(target_tokens) - len(query_tokens))
-        specificity_penalty = min(12.0, extra_tokens * 2.5)
+        if avg_token_coverage >= 90.0:
+            specificity_penalty = min(6.0, extra_tokens * 1.0)
+        else:
+            specificity_penalty = min(12.0, extra_tokens * 2.5)
 
-        combined = (0.65 * avg_token_coverage) + (0.35 * tset_score) - specificity_penalty
+        combined = (0.55 * avg_token_coverage) + (0.45 * hybrid_ratio) - specificity_penalty
         return round(max(0.0, min(100.0, combined)), 1)
 
     def _get_programas_catalog(self) -> List[Dict[str, Any]]:
