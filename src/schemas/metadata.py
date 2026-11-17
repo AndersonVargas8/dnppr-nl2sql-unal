@@ -56,6 +56,10 @@ class TableMetadata(BaseModel):
         default_factory=list,
         description="Lista de llaves foráneas salientes hacia otras tablas del catálogo",
     )
+    business_rules: List[str] = Field(
+        default_factory=list,
+        description="Reglas de negocio institucionales aplicables a la tabla en el dominio DNPPr",
+    )
     columns: List[ColumnMetadata] = Field(
         ...,
         min_length=1,

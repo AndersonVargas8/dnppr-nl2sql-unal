@@ -35,6 +35,9 @@ def build_table_document(table: TableMetadata, max_categorical_values: int = 40)
         ]
         lines.append(f"RELACIONES FOREIGN KEY (JOINS): {'; '.join(fk_strs)}")
 
+    if getattr(table, "business_rules", None):
+        lines.append(f"REGLAS DE NEGOCIO INSTITUCIONALES: {'; '.join(table.business_rules)}")
+
     compact_mode = len(table.columns) > 20
     all_aliases: List[str] = []
     col_lines: List[str] = []
@@ -376,6 +379,9 @@ class GraphSchemaLinker:
             tmeta = self.table_map.get(tname)
             if not tmeta:
                 continue
+            if getattr(tmeta, "business_rules", None):
+                for brule in tmeta.business_rules:
+                    rules.append(f"[{tname}] {brule}")
             for col in tmeta.columns:
                 if "REGLA DE NEGOCIO:" in col.description:
                     parts = col.description.split("REGLA DE NEGOCIO:", 1)

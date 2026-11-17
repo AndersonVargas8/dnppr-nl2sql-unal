@@ -146,7 +146,12 @@ class ASTSQLValidator:
                 return False
         return True
 
-    def validate(self, raw_sql: str, allow_program_like: bool = False) -> ValidationResult:
+    def validate(
+        self,
+        raw_sql: str,
+        allow_program_like: bool = False,
+        question: Optional[str] = None,
+    ) -> ValidationResult:
         """
         Ejecuta la validación estática completa del AST y retorna un `ValidationResult`.
         """
@@ -429,6 +434,34 @@ class ASTSQLValidator:
                             ),
                             root_node=root_name,
                         )
+
+        # 5d2. Regla AST de Filtro Temporal No Solicitado (UNSOLICITED_TEMPORAL_FILTER):
+        # Si la pregunta del usuario no contiene ningún dígito de año (\b(19|20)\d{2}\b),
+        # está PROHIBIDO filtrar por columnas de periodo en la cláusula WHERE.
+        if question and not re.search(r"\b(19|20)\d{2}\b", question):
+            for where_node in root_expr.find_all(exp.Where):
+                for pred_node in (
+                    list(where_node.find_all(exp.EQ))
+                    + list(where_node.find_all(exp.Like))
+                    + list(where_node.find_all(exp.Between))
+                    + list(where_node.find_all(exp.In))
+                    + list(where_node.find_all(exp.GTE))
+                    + list(where_node.find_all(exp.LTE))
+                    + list(where_node.find_all(exp.GT))
+                    + list(where_node.find_all(exp.LT))
+                ):
+                    for col in pred_node.find_all(exp.Column):
+                        if col.name.lower() in period_cols:
+                            return ValidationResult(
+                                is_valid=False,
+                                sanitized_sql=None,
+                                error_type="UNSOLICITED_TEMPORAL_FILTER",
+                                error_message=(
+                                    "La pregunta del usuario no especifica ningún año ni periodo. "
+                                    "Elimina el filtro temporal de la cláusula WHERE y devuelve todos los periodos disponibles."
+                                ),
+                                root_node=root_name,
+                            )
 
         # 5e. Regla AST de Filtrado por ID de Programa: evitar filtrar por `programa.programa = '...'` o `LIKE`,
         # salvo cuando el usuario seleccionó explícitamente 'Ninguna de las anteriores' (allow_program_like=True)

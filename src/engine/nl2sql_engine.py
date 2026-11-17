@@ -96,7 +96,24 @@ WHERE p.id = 'PRE105'
 GROUP BY p.programa, m.periodo;
 ```
 
-Ejemplo 5 (Conteo de eventos de bloqueo por causal o tipo de bloqueo):
+Ejemplo 5 (Conteo de matriculados por periodo sin filtro temporal):
+Pregunta: número de matriculados por periodo para el programa de odontología
+Valores encontrados en BD: id='PRE212', programa='Odontología', nivel='Pregrado', sede='Sede Bogotá'
+SQL:
+```sql
+SELECT
+  p.programa AS nombre_programa,
+  m.periodo AS periodo_matricula,
+  COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
+FROM matricula AS m
+JOIN programa AS p ON m.programa_id = p.id
+WHERE p.id = 'PRE212'
+  AND m.cancelacion = 0
+GROUP BY p.programa, m.periodo
+ORDER BY m.periodo ASC;
+```
+
+Ejemplo 6 (Conteo de eventos de bloqueo por causal o tipo de bloqueo):
 Pregunta: ¿Cuántos eventos de bloqueo corresponden a la causal 'Reserva de cupo.'?
 SQL:
 ```sql
@@ -107,7 +124,7 @@ JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id
 WHERE tb.bloqueo = 'Reserva de cupo.';
 ```
 
-Ejemplo 6 (Egresados por género y facultad de una cohorte de ingreso específica):
+Ejemplo 7 (Egresados por género y facultad de una cohorte de ingreso específica):
 Pregunta: egresados mujeres en la facultad de derecho de la cohorte 2018-2
 Valores encontrados en BD: facultad id=201, facultad='Facultad de Derecho, Ciencias Políticas y Sociales', sede='Sede Bogotá'
 SQL:
@@ -128,7 +145,7 @@ WHERE f.id = 201
 GROUP BY f.facultad, s.sede;
 ```
 
-Ejemplo 7 (Egresados en un periodo específico por sede y facultad):
+Ejemplo 8 (Egresados en un periodo específico por sede y facultad):
 Pregunta: egresados en el periodo 2024-1S por sede y facultad
 SQL:
 ```sql
@@ -146,7 +163,7 @@ GROUP BY s.sede, f.facultad
 ORDER BY total_egresados DESC;
 ```
 
-Ejemplo 8 (Conteo de admitidos por periodo/convocatoria para un programa y sede):
+Ejemplo 9 (Conteo de admitidos por periodo/convocatoria para un programa y sede):
 Pregunta: número de admitidos por periodo para el programa de farmacia en bogotá
 Valores encontrados en BD: id='PRE108', programa='Farmacia', nivel='Pregrado', sede='Sede Bogotá', sede_id=1101
 SQL:
@@ -163,6 +180,33 @@ JOIN sede AS s ON f.sede_id = s.id
 WHERE p.id = 'PRE108'
 GROUP BY a.convocatoria, p.programa, s.sede
 ORDER BY a.convocatoria DESC;
+```
+
+Ejemplo 10 (Conteo de estudiantes matriculados por programa de admisión especial en un periodo):
+Pregunta: número de estudiantes matriculados por programa de admision especial en 2024-2
+SQL:
+```sql
+SELECT
+  tsa.tipo_subacceso AS programa_admision_especial,
+  COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
+FROM matricula AS m
+JOIN historia_academica AS ha ON m.historia_academica_id = ha.id
+JOIN subacceso AS sa ON ha.subacceso_id = sa.id
+JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id
+WHERE tsa.tipo_subacceso IN ('PAES', 'PEAMA', 'PAET')
+  AND m.periodo LIKE '2024-2S%'
+GROUP BY tsa.tipo_subacceso
+ORDER BY total_matriculados DESC;
+```
+
+Ejemplo 11 (Total de egresados frente a total de graduados registrados en la tabla egreso):
+Pregunta: total de egresados frente a total de graduados registrados
+SQL:
+```sql
+SELECT
+  COUNT(DISTINCT e.id) AS total_egresados,
+  COUNT(DISTINCT CASE WHEN e.periodo_grado IS NOT NULL AND e.periodo_grado != '' THEN e.id END) AS total_graduados
+FROM egreso AS e;
 ```
 """.strip()
 
@@ -225,13 +269,19 @@ class NL2SQLEngine:
             "`'Admitido'`, `'Aplazado'` y NUNCA usar sinónimos inventados como `'Abierto'` o `'Vigente'`; en `sede.sede` "
             "usar `'Sede Bogotá'`, `'Sede Medellín'`, `'Sede Manizales'`, `'Sede Palmira'`, `'Sede Orinoquía'`, `'Sede Amazonía'`, "
             "`'Sede Caribe'`, `'Sede Tumaco'`, `'Sede De La Paz'`).\n"
-            "4. CANONIZACIÓN ESTRICTA DE PERIODOS Y VIGENCIAS (FORMATO OFICIAL `YYYY-1S` / `YYYY-2S`):\n"
+            "4. CANONIZACIÓN ESTRICTA DE PERIODOS Y PROHIBICIÓN DE FILTROS TEMPORALES NO SOLICITADOS:\n"
             "    - Las columnas de periodo académico como `matricula.periodo`, `egreso.periodo_grado`, "
             "`periodo`, `apertura`, `convocatoria`, `periodo_grado`, `periodo_egreso` y `periodo_bloqueo` deben expresarse "
             "OBLIGATORIAMENTE en formato canónico `YYYY-1S` o `YYYY-2S` (ej. `'2021-2S'`). NUNCA uses números romanos "
             "(`I`, `II`) ni periodos sin letra final (`'2021-2'`). Puedes usar igualdad exacta `= '2021-2S'` o `LIKE '2021-2S%'`.\n"
             "    - Para rangos entre años (ej. 'entre 2022 y 2025'), incluye todos los periodos del rango mediante "
             "`m.periodo BETWEEN '2022-1S' AND '2025-2S'` (o `m.periodo >= '2022-1S' AND m.periodo <= '2025-2S'`).\n"
+            "    - PROHIBICIÓN TOTAL DE FILTROS TEMPORALES INVENTADOS: Si la pregunta del usuario NO menciona explícitamente "
+            "ningún año, semestre o rango temporal, está TERMINANTEMENTE PROHIBIDO filtrar por `periodo`, `apertura`, "
+            "`convocatoria` o `periodo_grado` en la cláusula `WHERE` (ej. NUNCA agregues `AND m.periodo LIKE '2024-2S%'` ni "
+            "`AND m.periodo = '2024-2S'`). En su lugar, cuando la pregunta pida 'por periodo' o consulte una serie histórica "
+            "sin especificar fechas, incluye la columna de periodo en `SELECT`, `GROUP BY` y `ORDER BY` devolviendo la serie "
+            "histórica completa de todos los periodos disponibles.\n"
             "5. REGLA DE USO DE IDs DE CATÁLOGO: Cuando la sección `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
             "liste coincidencias para una carrera/programa específico, facultad, uab o asignatura mencionada en la pregunta, "
             "filtra EXCLUSIVAMENTE usando su `id` exacto (`p.id = '...'` o `m.programa_id = '...'`). "
@@ -243,9 +293,13 @@ class NL2SQLEngine:
             "-> `facultad.sede_id = sede.id`). Para unir `egreso` con `programa`, `facultad` o `sede`, usa SIEMPRE la historia "
             "académica del egresado: `egreso.historia_academica_id = historia_academica.id` -> `historia_academica.programa_id = programa.id` "
             "-> `programa.facultad_id = facultad.id` -> `facultad.sede_id = sede.id`. NUNCA unas `sede` usando `historia_academica.spn_id`.\n"
-            "8. Para filtrar las macro-categorías `'PAES'`, `'PEAMA'` o `'PAET'`, usa SIEMPRE igualdad exacta "
-            "`tsa.tipo_subacceso = 'PAES'` (o `= 'PEAMA'`, `= 'PAET'`). Está PROHIBIDO usar `LIKE 'PAET-%'` sobre `tipo_subacceso`. "
-            "Para filtrar una sede o población específica dentro de ellas, usa `subacceso.subtipo_subacceso` "
+            "8. PROGRAMAS DE ADMISIÓN ESPECIAL (`tipo_subacceso` y `subacceso`):\n"
+            "    - Los programas especiales de admisión de la UNAL son PAES, PEAMA y PAET.\n"
+            "    - Cuando el usuario pregunte genéricamente por 'programas de admisión especial', 'admisión especial' "
+            "o 'modalidades especiales', debes filtrar: `tsa.tipo_subacceso IN ('PAES', 'PEAMA', 'PAET')`.\n"
+            "    - Para filtrar una macro-categoría específica ('PAES', 'PEAMA' o 'PAET'), usa igualdad exacta "
+            "`tsa.tipo_subacceso = 'PAES'` (o `= 'PEAMA'`, `= 'PAET'`). Está PROHIBIDO usar `LIKE 'PAET-%'` sobre `tipo_subacceso`.\n"
+            "    - Para filtrar una sede o población específica dentro de ellas, usa `subacceso.subtipo_subacceso` "
             "(ej. `'PEAMA - Orinoquía'`, `'PAET - Caribe'`, `'PAES - Indígenas'`).\n"
             "9. DIFERENCIA ENTRE ESTADO DE TEXTO Y BANDERAS BINARIAS: En `historia_academica.estado` y `estado_academico.estado` "
             "(VARCHAR) usa `'Activo'`. En cambio, en `programa.activo`, `plan.activo`, `bloqueo.bloqueo_activo` y `matricula.cancelacion` "
@@ -257,9 +311,16 @@ class NL2SQLEngine:
             "`genero`. Sus únicas columnas son `id` (`'F'`, `'M'`, `'NB'`, `'ND'`, `'T'`) y `descripcion` (`'Femenino'`, "
             "`'Masculino'`, `'No Binario'`, `'No Disponible'`, `'Transgénero'`). Para filtrar por mujeres u hombres, "
             "usa `pe.genero_id = 'F'` (o `g.descripcion = 'Femenino'`), y NUNCA escribas `g.genero`.\n"
-            "13. REGLA DE DESAMBIGUACIÓN TEMPORAL EN EGRESADOS (Periodo de Grado vs. Cohorte de Ingreso):\n"
-            "    - Si la pregunta dice 'egresados en el periodo YYYY-PS', 'graduados en el periodo YYYY-PS' o 'graduados en YYYY-PS', "
-            "filtra obligatoriamente por `e.periodo_grado = 'YYYY-PS'` (o `e.periodo_grado LIKE 'YYYY-PS%'`).\n"
+            "13. REGLA DE EGRESADOS VS. GRADUADOS EN LA TABLA `egreso`:\n"
+            "    - EGRESADO: Todo registro en la tabla `egreso` representa un estudiante egresado (culminó créditos y materias). "
+            "Para contar egresados, usa `COUNT(DISTINCT e.id)` sin filtrar por `periodo_grado`.\n"
+            "    - GRADUADO: Un graduado es un egresado que culminó su trámite de grado formalmente. "
+            "Para contar graduados, filtra `e.periodo_grado IS NOT NULL AND e.periodo_grado != ''`.\n"
+            "    - Para consultar total de egresados frente a total de graduados en una sola consulta: "
+            "`SELECT COUNT(DISTINCT e.id) AS total_egresados, "
+            "COUNT(DISTINCT CASE WHEN e.periodo_grado IS NOT NULL AND e.periodo_grado != '' THEN e.id END) AS total_graduados FROM egreso AS e;`.\n"
+            "    - Si la pregunta dice 'egresados en el periodo YYYY-PS' o 'graduados en el periodo YYYY-PS', "
+            "filtra por `e.periodo_grado = 'YYYY-PS'` (o `e.periodo_grado LIKE 'YYYY-PS%'`).\n"
             "    - Únicamente filtra por cohorte inicial `e.apertura LIKE 'YYYY-PS%'` (o `ha.apertura LIKE 'YYYY-PS%'`) cuando el usuario "
             "utilice EXPLÍCITAMENTE la palabra 'cohorte' (ej. 'egresados de la cohorte 2018-2S').\n"
             "14. CERO IDs INVENTADOS Y PROHIBICIÓN TOTAL DE PLACEHOLDERS: "
@@ -715,7 +776,11 @@ class NL2SQLEngine:
 
             # 2a. Validación estática AST con SQLGlot
             allow_prog_like = bool(forced_info and forced_info.get("is_none_of_above"))
-            validation = self.sql_validator.validate(raw_llm_output, allow_program_like=allow_prog_like)
+            validation = self.sql_validator.validate(
+                raw_llm_output,
+                allow_program_like=allow_prog_like,
+                question=clean_question,
+            )
             total_sql_gen_ast_time += (time.perf_counter() - t_sql_start)
 
             if not validation.is_valid or not validation.sanitized_sql:
