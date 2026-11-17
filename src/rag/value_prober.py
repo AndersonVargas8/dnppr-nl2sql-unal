@@ -462,6 +462,8 @@ class DatabaseValueProber:
                     p.cod_programa,
                     p.programa,
                     p.activo,
+                    p.nivel_id,
+                    p.facultad_id,
                     COALESCE(n.nivel, 'Sin nivel') AS nivel,
                     COALESCE(n.tipo_nivel, 'Sin tipo') AS tipo_nivel,
                     COALESCE(f.facultad, 'Sin facultad') AS facultad,
@@ -486,6 +488,7 @@ class DatabaseValueProber:
                 SELECT
                     f.id,
                     f.facultad,
+                    f.sede_id,
                     COALESCE(s.sede, 'Sin sede') AS sede
                 FROM facultad AS f
                 LEFT JOIN sede AS s ON f.sede_id = s.id
@@ -590,6 +593,11 @@ class DatabaseValueProber:
                     matches_list.append(
                         f"programa: {p['programa']} (id='{p['id']}', nivel='{p['nivel']}', sede='{p['sede']}', sim={sim_score:.0f}%)"
                     )
+                if not detected_sede:
+                    lines.append(
+                        "-- REGLA DE NO-ASUNCIÓN GEOGRÁFICA: El usuario NO mencionó ninguna sede en su pregunta. "
+                        "NO agregues filtros de sede (ni `s.id` ni `s.sede`). Filtra únicamente por `p.id` o `p.programa`."
+                    )
                 sections.append("\n".join(lines))
 
                 # Detección de ambigüedad interactiva para `programa`
@@ -605,8 +613,12 @@ class DatabaseValueProber:
                     levels_found = {p.get("nivel") for p in candidate_pool if p.get("nivel")}
                     sedes_found = {p.get("sede") for p in candidate_pool if p.get("sede")}
 
-                    # Disparar si hay múltiples niveles en la sede o múltiples sedes si no se especificó sede
-                    if len(levels_found) > 1 or (detected_sede is None and len(sedes_found) > 1):
+                    pregrado_matches = [p for p in candidate_pool if p.get("nivel") == "Pregrado"]
+                    # Disparar solo si hay ambigüedad real:
+                    # Si no se menciona posgrado y hay un único pregrado coincidente, no se confunde con posgrados
+                    if not mentions_posgrado and len(pregrado_matches) == 1:
+                        pass
+                    elif len(levels_found) > 1 or (detected_sede is None and len(sedes_found) > 1):
                         options: List[ClarificationOption] = []
                         seen_keys = set()
                         for p in candidate_pool:

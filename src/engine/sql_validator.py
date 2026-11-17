@@ -9,7 +9,7 @@ Implementa los requisitos RF-05, RF-06 y RNF-05 del diseño arquitectónico de l
 
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import sqlglot
 from sqlglot import exp
@@ -486,3 +486,204 @@ class ASTSQLValidator:
             tables=sorted(list(dict.fromkeys(referenced_tables))),
             columns=sorted(list(dict.fromkeys(validated_cols))),
         )
+
+    def verify_filter_ids_exist(
+        self,
+        sql: str,
+        db_executor: Any,
+        question: Optional[str] = None,
+    ) -> ValidationResult:
+        """Compuerta determinista delegada para verificar existencia de IDs en MariaDB."""
+        return verify_filter_ids_exist(sql, db_executor, question=question)
+
+
+CATALOG_ID_CONFIG: Dict[str, Dict[str, Any]] = {
+    "programa": {
+        "id_cols": {"id", "programa_id", "cod_programa"},
+        "name_col": "programa",
+        "query": "SELECT id, programa FROM programa WHERE id = %s LIMIT 1;",
+        "code_query": "SELECT cod_programa, programa FROM programa WHERE cod_programa = %s LIMIT 1;",
+    },
+    "sede": {
+        "id_cols": {"id", "sede_id", "cod_sede"},
+        "name_col": "sede",
+        "query": "SELECT id, sede FROM sede WHERE id = %s LIMIT 1;",
+        "code_query": "SELECT cod_sede, sede FROM sede WHERE cod_sede = %s LIMIT 1;",
+    },
+    "facultad": {
+        "id_cols": {"id", "facultad_id"},
+        "name_col": "facultad",
+        "query": "SELECT id, facultad FROM facultad WHERE id = %s LIMIT 1;",
+    },
+    "uab": {
+        "id_cols": {"id", "uab_id", "cod_uab"},
+        "name_col": "uab",
+        "query": "SELECT id, uab FROM uab WHERE id = %s LIMIT 1;",
+        "code_query": "SELECT cod_uab, uab FROM uab WHERE cod_uab = %s LIMIT 1;",
+    },
+    "asignatura": {
+        "id_cols": {"id", "asignatura_id", "cod_asignatura"},
+        "name_col": "nombre",
+        "query": "SELECT id, nombre FROM asignatura WHERE id = %s LIMIT 1;",
+    },
+    "subacceso": {
+        "id_cols": {"id", "subacceso_id"},
+        "name_col": "subtipo_subacceso",
+        "query": "SELECT id, subtipo_subacceso FROM subacceso WHERE id = %s LIMIT 1;",
+    },
+    "tipo_bloqueo": {
+        "id_cols": {"id", "tipo_bloqueo_id"},
+        "name_col": "bloqueo",
+        "query": "SELECT id, bloqueo FROM tipo_bloqueo WHERE id = %s LIMIT 1;",
+    },
+}
+
+COLUMN_TO_TABLE: Dict[str, str] = {
+    "programa_id": "programa",
+    "sede_id": "sede",
+    "facultad_id": "facultad",
+    "cod_sede": "sede",
+    "cod_programa": "programa",
+    "uab_id": "uab",
+    "cod_uab": "uab",
+    "asignatura_id": "asignatura",
+    "cod_asignatura": "asignatura",
+    "subacceso_id": "subacceso",
+    "tipo_bloqueo_id": "tipo_bloqueo",
+}
+
+
+def _user_mentioned_sede_in_question(question: Optional[str]) -> bool:
+    """Verifica si la pregunta formulada por el usuario menciona explícitamente una sede."""
+    if not question:
+        return False
+    from src.rag.value_prober import DatabaseValueProber
+
+    norm_q = DatabaseValueProber._normalize_text(question)
+    tokens = set(norm_q.split())
+    for tok in tokens:
+        if tok in DatabaseValueProber.SEDE_TOKENS:
+            return True
+    try:
+        prober = DatabaseValueProber()
+        sedes = prober._get_sedes_catalog()
+        for s in sedes:
+            key_tokens = [t for t in s["_norm_name"].split() if t not in ("sede", "de", "la")]
+            if any(t in tokens for t in key_tokens):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def verify_filter_ids_exist(
+    sql: str,
+    db_executor: Any,
+    question: Optional[str] = None,
+) -> ValidationResult:
+    """
+    Compuerta determinista de verificación de existencia en MariaDB:
+    1. Parsea el SQL con sqlglot y recorre los nodos exp.EQ e exp.In en la cláusula WHERE.
+    2. Detecta cualquier filtro sobre identificadores de catálogo (programa.id/p.id, sede.id/s.id, etc.).
+    3. Para cada igualdad detectada, ejecuta una consulta rápida de verificación en MariaDB.
+       Si el ID no existe (0 filas devueltas), aborta y retorna error_type='NON_EXISTENT_ID'.
+    4. Si el ID existe, verifica además que si el usuario NO mencionó una sede en la pregunta,
+       el SQL no esté filtrando arbitrariamente por s.id o s.sede (error_type='UNWANTED_SEDE_FILTER').
+    """
+    try:
+        ast = sqlglot.parse_one(sql, read="mysql")
+    except Exception as exc:
+        return ValidationResult(
+            is_valid=False,
+            sanitized_sql=None,
+            error_type="SYNTAX_ERROR",
+            error_message=f"Error al parsear SQL para verificación de IDs: {exc}",
+            root_node="ParseError",
+        )
+
+    where = ast.find(exp.Where)
+    if not where:
+        return ValidationResult(is_valid=True, sanitized_sql=sql)
+
+    alias_to_table: Dict[str, str] = {}
+    for tbl in ast.find_all(exp.Table):
+        t_name = tbl.name.lower()
+        t_alias = tbl.alias.lower() if tbl.alias else t_name
+        alias_to_table[t_alias] = t_name
+        alias_to_table[t_name] = t_name
+
+    has_sede_in_q = _user_mentioned_sede_in_question(question)
+
+    pairs: List[Tuple[exp.Column, str]] = []
+    for eq in where.find_all(exp.EQ):
+        if isinstance(eq.left, exp.Column) and isinstance(eq.right, exp.Literal):
+            pairs.append((eq.left, str(eq.right.this)))
+        elif isinstance(eq.right, exp.Column) and isinstance(eq.left, exp.Literal):
+            pairs.append((eq.right, str(eq.left.this)))
+
+    for in_expr in where.find_all(exp.In):
+        if isinstance(in_expr.this, exp.Column):
+            for lit in in_expr.expressions:
+                if isinstance(lit, exp.Literal):
+                    pairs.append((in_expr.this, str(lit.this)))
+
+    for col_node, val in pairs:
+        col_name = col_node.name.lower()
+        col_tbl_alias = col_node.table.lower() if col_node.table else None
+        real_tbl = alias_to_table.get(col_tbl_alias) if col_tbl_alias else None
+
+        # 1. Bloqueo determinista de filtros de sede no solicitados por el usuario
+        is_sede_filter = (
+            real_tbl == "sede"
+            or col_name in ("sede", "sede_id", "cod_sede")
+            or (col_tbl_alias in ("s", "sede") and col_name in ("id", "sede", "cod_sede"))
+        )
+        if is_sede_filter and not has_sede_in_q:
+            return ValidationResult(
+                is_valid=False,
+                sanitized_sql=None,
+                error_type="UNWANTED_SEDE_FILTER",
+                error_message=(
+                    f"El usuario NO mencionó ninguna sede en su pregunta ('{question}'). "
+                    f"Está PROHIBIDO filtrar arbitrariamente por sede ({col_node.sql()} = '{val}'). "
+                    "Elimina el filtro de sede (ni s.id ni s.sede) y agrupa por p.programa o las dimensiones solicitadas."
+                ),
+                root_node="UnwantedSedeFilter",
+            )
+
+        # 2. Resolución de tabla destino para verificación de existencia en MariaDB
+        target_tbl = None
+        if real_tbl in CATALOG_ID_CONFIG and col_name in CATALOG_ID_CONFIG[real_tbl]["id_cols"]:
+            target_tbl = real_tbl
+        elif col_name in COLUMN_TO_TABLE:
+            target_tbl = COLUMN_TO_TABLE[col_name]
+
+        if target_tbl:
+            cfg = CATALOG_ID_CONFIG[target_tbl]
+            if col_name.startswith("cod_") and "code_query" in cfg:
+                check_sql = cfg["code_query"]
+            else:
+                check_sql = cfg["query"]
+            try:
+                _, rows = db_executor.execute_query(check_sql, (val,))
+            except Exception as exc:
+                return ValidationResult(
+                    is_valid=False,
+                    sanitized_sql=None,
+                    error_type="DB_VERIFICATION_ERROR",
+                    error_message=f"Error al verificar existencia de ID en MariaDB: {exc}",
+                    root_node="DBVerificationError",
+                )
+            if not rows:
+                return ValidationResult(
+                    is_valid=False,
+                    sanitized_sql=None,
+                    error_type="NON_EXISTENT_ID",
+                    error_message=(
+                        f"El identificador {col_node.sql()} = '{val}' NO EXISTE en la tabla '{target_tbl}' de MariaDB. "
+                        "Usa EXCLUSIVAMENTE los IDs listados en VALORES REALES ENCONTRADOS EN LA BASE DE DATOS o filtra por nombre usando LIKE."
+                    ),
+                    root_node="NonExistentID",
+                )
+
+    return ValidationResult(is_valid=True, sanitized_sql=sql)

@@ -86,16 +86,14 @@ SQL:
 ```sql
 SELECT
   p.programa AS nombre_programa,
-  s.sede AS nombre_sede,
+  m.periodo AS periodo_matricula,
   COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
 FROM matricula AS m
 JOIN programa AS p ON m.programa_id = p.id
-JOIN facultad AS f ON p.facultad_id = f.id
-JOIN sede AS s ON f.sede_id = s.id
 WHERE p.id = 'PRE105'
   AND m.periodo LIKE '2024-2S%'
   AND m.cancelacion = 0
-GROUP BY p.programa, s.sede;
+GROUP BY p.programa, m.periodo;
 ```
 
 Ejemplo 5 (Conteo de eventos de bloqueo por causal o tipo de bloqueo):
@@ -235,9 +233,9 @@ class NL2SQLEngine:
             "`m.periodo BETWEEN '2022-1S' AND '2025-2S'` (o `m.periodo >= '2022-1S' AND m.periodo <= '2025-2S'`).\n"
             "5. REGLA DE USO DE IDs DE CATÁLOGO: Cuando la sección `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
             "liste coincidencias para una carrera/programa específico, facultad, uab o asignatura mencionada en la pregunta, "
-            "filtra EXCLUSIVAMENTE usando su `id` exacto (`p.id = '...'` o `m.programa_id = '...'`) verificando que "
-            "corresponda a la `sede` solicitada. Si el usuario no especifica posgrado/maestría/doctorado/especialización, "
-            "selecciona el `id` correspondiente a `nivel = 'Pregrado'`.\n"
+            "filtra EXCLUSIVAMENTE usando su `id` exacto (`p.id = '...'` o `m.programa_id = '...'`). "
+            "Si el usuario no especifica posgrado/maestría/doctorado/especialización, selecciona el `id` correspondiente a `nivel = 'Pregrado'` "
+            "(ej. 'PRE211' para Nutrición Y Dietética). NUNCA inventes IDs inexistentes como 'PRE109'.\n"
             "6. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
             "7. Para unir `historia_academica`, `matricula`, `admision` o `bloqueo` con `facultad` o `sede`, "
             "usa la ruta jerárquica curricular directa (`tabla.programa_id = programa.id` -> `programa.facultad_id = facultad.id` "
@@ -271,9 +269,15 @@ class NL2SQLEngine:
             "Si dicho bloque está vacío o no hay ID coincidente, NUNCA inventes IDs ni generes marcadores entre < >; "
             "en su lugar, filtra usando LIKE sobre la columna descriptiva (ej. WHERE p.programa LIKE '%nutricion%'). "
             "NUNCA copies ciegamente IDs de los ejemplos previos si corresponden a otro programa diferente al solicitado.\n"
-            "15. PROYECCIÓN OBLIGATORIA EN TEXTO: Siempre que se filtre o agrupe por sede, facultad o programa, incluye "
-            "OBLIGATORIAMENTE sus nombres en texto (`s.sede`, `f.facultad`, `p.programa`) en la cláusula `SELECT` "
-            "para garantizar total transparencia e interpretabilidad en los resultados.\n"
+            "15. PROYECCIÓN OBLIGATORIA DE PROGRAMA Y REGLA DE NO-ASUNCIÓN GEOGRÁFICA DE SEDE:\n"
+            "    - Cuando la pregunta consulte por un programa o carrera específica, incluye SIEMPRE `p.programa` "
+            "(con su alias `p.programa AS nombre_programa`) en la cláusula `SELECT` y en el `GROUP BY`.\n"
+            "    - REGLA DE NO-ASUNCIÓN GEOGRÁFICA: Si el usuario NO menciona explícitamente una sede en su pregunta "
+            "(ej. 'bogota', 'medellin', 'manizales', 'palmira', 'orinoquia', 'amazonia', 'caribe', 'tumaco', 'de la paz'), "
+            "está TERMINANTEMENTE PROHIBIDO agregar filtros de sede (`s.id = ...` o `s.sede = '...'`). "
+            "Usa el `p.id` encontrado en `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` sin restringir la consulta por sede. "
+            "Si existen múltiples programas con ese nombre en distintas sedes, agrúpalos por `p.programa, s.sede` o "
+            "selecciona el id de pregrado indicado en `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` sin filtrar por `s.id`.\n"
             "16. ENRUTAMIENTO ESTRICTO DE ADMITIDOS (`admision` vs `matricula`): Si la pregunta contiene las palabras "
             "'admitidos', 'admitido', 'admitidas', 'admisión' o 'aspirantes admitidos', usa OBLIGATORIAMENTE la tabla "
             "`admision` (contando `COUNT(DISTINCT a.id)` y agrupando por `a.convocatoria` o por la dimensión solicitada) "
@@ -526,6 +530,22 @@ class NL2SQLEngine:
 
             last_valid_validation = validation
             sanitized_sql = validation.sanitized_sql
+
+            # 2a.2 Compuerta determinista de verificación de existencia de IDs en MariaDB y no-asunción de sede
+            id_validation = self.sql_validator.verify_filter_ids_exist(
+                sanitized_sql, self.db_executor, question=clean_question
+            )
+            if not id_validation.is_valid:
+                err_msg = f"[{id_validation.error_type}] {id_validation.error_message}"
+                attempts_trace.append(
+                    AttemptTrace(
+                        attempt=attempt_idx,
+                        generated_sql=sanitized_sql,
+                        status="AST_REJECTED",
+                        error_detail=err_msg,
+                    )
+                )
+                continue
 
             # 2b. Ejecución en MariaDB (modo solo lectura dnppr_readonly)
             t_db_start = time.perf_counter()

@@ -9,7 +9,7 @@ Implementa el requisito RF-08 y la política Defense-in-Depth (RNF-05):
 
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import pymysql
 import pymysql.cursors
@@ -82,7 +82,9 @@ class MariaDBReadOnlyExecutor:
             autocommit=True,
         )
 
-    def execute_query(self, sql: str) -> Tuple[List[str], List[Dict[str, Any]]]:
+    def execute_query(
+        self, sql: str, params: Optional[Any] = None
+    ) -> Tuple[List[str], List[Dict[str, Any]]]:
         """
         Ejecuta una sentencia `SELECT` auditada y devuelve `(columns, rows)`
         con todos los valores serializados para JSON.
@@ -90,7 +92,10 @@ class MariaDBReadOnlyExecutor:
         conn = self._get_connection()
         try:
             with conn.cursor() as cur:
-                cur.execute(sql)
+                if params is not None:
+                    cur.execute(sql, params)
+                else:
+                    cur.execute(sql)
                 columns: List[str] = (
                     [desc[0] for desc in cur.description] if cur.description else []
                 )

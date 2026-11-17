@@ -124,3 +124,40 @@ def test_3_value_prober_stopwords_and_placeholder_blocking():
     assert not res2.is_valid
     assert res2.error_type == "UNRESOLVED_PLACEHOLDER"
 
+
+def test_4_verify_filter_ids_exist_and_unwanted_sede():
+    """
+    Verifica que:
+    1. Un ID inexistente como 'PRE109' sea rechazado con NON_EXISTENT_ID.
+    2. Un filtro de sede ('s.id = 1101') sea rechazado con UNWANTED_SEDE_FILTER si la pregunta no menciona sede.
+    3. Un ID real ('PRE211') sea aprobado.
+    4. El filtro de sede sea aprobado si la pregunta menciona la sede explícitamente.
+    """
+    from src.engine.db_executor import MariaDBReadOnlyExecutor
+    from src.engine.sql_validator import verify_filter_ids_exist
+
+    db = MariaDBReadOnlyExecutor()
+
+    # 1. ID inexistente
+    sql_fake = "SELECT * FROM matricula AS m JOIN programa AS p ON m.programa_id = p.id WHERE p.id = 'PRE109';"
+    res1 = verify_filter_ids_exist(sql_fake, db)
+    assert not res1.is_valid
+    assert res1.error_type == "NON_EXISTENT_ID"
+    assert "PRE109" in res1.error_message
+
+    # 2. Sede no solicitada
+    sql_unwanted_sede = "SELECT * FROM matricula AS m JOIN programa AS p ON m.programa_id = p.id JOIN sede AS s ON 1=1 WHERE p.id = 'PRE211' AND s.id = 1101;"
+    res2 = verify_filter_ids_exist(sql_unwanted_sede, db, question="numero de matriculados para el programa nutricion")
+    assert not res2.is_valid
+    assert res2.error_type == "UNWANTED_SEDE_FILTER"
+
+    # 3. ID real sin sede
+    sql_clean = "SELECT * FROM matricula AS m JOIN programa AS p ON m.programa_id = p.id WHERE p.id = 'PRE211';"
+    res3 = verify_filter_ids_exist(sql_clean, db, question="numero de matriculados para el programa nutricion")
+    assert res3.is_valid
+
+    # 4. Sede solicitada explícitamente
+    res4 = verify_filter_ids_exist(sql_unwanted_sede, db, question="numero de matriculados en bogota para el programa nutricion")
+    assert res4.is_valid
+
+
