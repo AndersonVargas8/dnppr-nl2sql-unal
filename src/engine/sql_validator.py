@@ -372,8 +372,7 @@ class ASTSQLValidator:
                         root_node=root_name,
                     )
 
-        # 5d. Regla AST de Periodos Cortos: si se compara una columna de periodo con '=' contra 'YYYY-1' o 'YYYY-2'
-        # sin sufijo de modalidad (S, A, I), rechazar para exigir `LIKE 'YYYY-P%'`
+        # 5d. Regla AST de Formato Canónico de Periodos: rechazar números romanos o periodos sin sufijo
         period_cols = {
             "periodo",
             "apertura",
@@ -384,22 +383,36 @@ class ASTSQLValidator:
             "periodo_grado",
             "periodo_estado_final",
         }
-        for eq_node in root_expr.find_all(exp.EQ):
-            left, right = eq_node.left, eq_node.right
+        for pred_node in list(root_expr.find_all(exp.EQ)) + list(root_expr.find_all(exp.Like)):
+            left, right = pred_node.left, pred_node.right
             if isinstance(left, exp.Column) and isinstance(right, exp.Literal) and right.is_string:
                 col_low_name = left.name.lower()
                 lit_val = str(right.this).strip()
-                if col_low_name in period_cols and re.match(r"^20\d{2}-[12]$", lit_val):
-                    return ValidationResult(
-                        is_valid=False,
-                        sanitized_sql=None,
-                        error_type="SCHEMA_MISMATCH",
-                        error_message=(
-                            f"El periodo '{lit_val}' en `{left.name} = '{lit_val}'` no tiene sufijo de modalidad (S/I/A). "
-                            f"En MariaDB debe usar obligatoriamente `{left.sql(dialect='mysql')} LIKE '{lit_val}%'`."
-                        ),
-                        root_node=root_name,
-                    )
+                if col_low_name in period_cols:
+                    if re.search(r"\b20\d{2}-?(?:II|I)\b", lit_val, flags=re.IGNORECASE):
+                        return ValidationResult(
+                            is_valid=False,
+                            sanitized_sql=None,
+                            error_type="SCHEMA_MISMATCH",
+                            error_message=(
+                                f"El periodo '{lit_val}' contiene números romanos. "
+                                "En MariaDB debe usar obligatoriamente el formato canónico 'YYYY-1S' o 'YYYY-2S' "
+                                "(ej. '2024-2S')."
+                            ),
+                            root_node=root_name,
+                        )
+                    if re.match(r"^20\d{2}-[12]$", lit_val) and isinstance(pred_node, exp.EQ):
+                        return ValidationResult(
+                            is_valid=False,
+                            sanitized_sql=None,
+                            error_type="SCHEMA_MISMATCH",
+                            error_message=(
+                                f"El periodo '{lit_val}' no tiene sufijo de modalidad semestral. "
+                                f"En MariaDB use `{left.sql(dialect='mysql')} = '{lit_val}S'` o "
+                                f"`{left.sql(dialect='mysql')} LIKE '{lit_val}S%'`."
+                            ),
+                            root_node=root_name,
+                        )
 
         # 5e. Regla AST de Filtrado por ID de Programa: evitar filtrar por `programa.programa = '...'` o `LIKE`
         for pred_node in list(root_expr.find_all(exp.EQ)) + list(root_expr.find_all(exp.Like)):

@@ -35,6 +35,13 @@
     "gold_sql": "SELECT sa.subtipo_subacceso AS modalidad_paes, COUNT(DISTINCT ha.id) AS total_estudiantes FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAES' AND ha.estado = 'Activo' GROUP BY sa.subtipo_subacceso ORDER BY total_estudiantes DESC;"
   },
   {
+    "id": "DNPPr-11",
+    "complexity": "Intermedia",
+    "category": "Filtro de inclusión PAES",
+    "question": "egresados mujeres en la facultad de derecho de la cohorte 2018 2",
+    "gold_sql": "select count(*)from egreso e join historia_academica h on e.historia_academica_id = h.id join programa pr on h.programa_id = pr.id join facultad f on pr.facultad_id = f.id join persona pe on h.persona_id = pe.id where e.apertura = '2018-2S' and f.id = '2053' and genero_id = 'F';"
+  },
+  {
     "id": "DNPPr-06",
     "complexity": "Intermedia",
     "category": "Filtro territorial PAET",

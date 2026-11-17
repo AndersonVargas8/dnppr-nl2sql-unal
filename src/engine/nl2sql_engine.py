@@ -118,7 +118,25 @@ JOIN programa AS p ON e.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 WHERE f.id = 2053
   AND pe.genero_id = 'F'
-  AND e.apertura LIKE '2018-2%';
+  AND e.apertura LIKE '2018-2S%';
+```
+
+Ejemplo 7 (Egresados en un periodo específico por sede y facultad):
+Pregunta: egresados en el periodo 2024-2S por sede y facultad
+SQL:
+```sql
+SELECT
+  s.sede AS nombre_sede,
+  f.facultad AS nombre_facultad,
+  COUNT(DISTINCT e.id) AS total_egresados
+FROM egreso AS e
+JOIN historia_academica AS ha ON e.historia_academica_id = ha.id
+JOIN programa AS p ON ha.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
+WHERE e.periodo_grado = '2024-2S'
+GROUP BY s.sede, f.facultad
+ORDER BY total_egresados DESC;
 ```
 """.strip()
 
@@ -180,20 +198,21 @@ class NL2SQLEngine:
             "`'Admitido'`, `'Aplazado'` y NUNCA usar sinónimos inventados como `'Abierto'` o `'Vigente'`; en `sede.sede` "
             "usar `'Sede Bogotá'`, `'Sede Medellín'`, `'Sede Manizales'`, `'Sede Palmira'`, `'Sede Orinoquía'`, `'Sede Amazonía'`, "
             "`'Sede Caribe'`, `'Sede Tumaco'`, `'Sede De La Paz'`).\n"
-            "4. REGLA DE PERIODOS (`LIKE`): En esta base de datos los periodos académicos tienen sufijos de modalidad "
-            "(`2024-2S`, `2024-2I`, `2024-2A`). Siempre que el usuario mencione un periodo corto `YYYY-1` o `YYYY-2` "
-            "sin letra final (ej. `2024-2`), usa SIEMPRE `columna LIKE 'YYYY-P%'` (ej. `m.periodo LIKE '2024-2%'`) y "
-            "NUNCA uses igualdad exacta `= '2024-2'`. Si el usuario sí especifica la letra final (ej. `2025-1S`), usa `= '2025-1S'`.\n"
+            "4. FORMATO OBLIGATORIO DE PERIODOS (`YYYY-1S` / `YYYY-2S`): Todos los periodos semestrales en las columnas "
+            "`periodo`, `apertura`, `convocatoria`, `periodo_grado`, `periodo_egreso` y `periodo_bloqueo` deben expresarse "
+            "OBLIGATORIAMENTE en formato canónico `YYYY-1S` o `YYYY-2S` (ej. `'2024-2S'`). NUNCA uses números romanos "
+            "(`I`, `II`) ni periodos sin letra final (`'2024-2'`). Puedes usar igualdad exacta `= '2024-2S'` o `LIKE '2024-2S%'`.\n"
             "5. REGLA DE USO DE IDs DE CATÁLOGO: Cuando la sección `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
             "liste coincidencias para una carrera/programa específico, facultad, uab o asignatura mencionada en la pregunta, "
             "filtra EXCLUSIVAMENTE usando su `id` exacto (`p.id = '...'` o `m.programa_id = '...'`) verificando que "
             "corresponda a la `sede` solicitada. Si el usuario no especifica posgrado/maestría/doctorado/especialización, "
             "selecciona el `id` correspondiente a `nivel = 'Pregrado'`.\n"
             "6. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
-            "7. Para unir `historia_academica`, `matricula`, `admision`, `bloqueo` o `egreso` con `facultad` "
-            "o con `sede`, SIEMPRE usa la ruta jerárquica curricular directa: "
-            "`tabla.programa_id = programa.id` -> `programa.facultad_id = facultad.id` -> `facultad.sede_id = sede.id`. "
-            "NUNCA unas `sede` usando `historia_academica.spn_id`.\n"
+            "7. Para unir `historia_academica`, `matricula`, `admision` o `bloqueo` con `facultad` o `sede`, "
+            "usa la ruta jerárquica curricular directa (`tabla.programa_id = programa.id` -> `programa.facultad_id = facultad.id` "
+            "-> `facultad.sede_id = sede.id`). Para unir `egreso` con `programa`, `facultad` o `sede`, usa SIEMPRE la historia "
+            "académica del egresado: `egreso.historia_academica_id = historia_academica.id` -> `historia_academica.programa_id = programa.id` "
+            "-> `programa.facultad_id = facultad.id` -> `facultad.sede_id = sede.id`. NUNCA unas `sede` usando `historia_academica.spn_id`.\n"
             "8. Para filtrar las macro-categorías `'PAES'`, `'PEAMA'` o `'PAET'`, usa SIEMPRE igualdad exacta "
             "`tsa.tipo_subacceso = 'PAES'` (o `= 'PEAMA'`, `= 'PAET'`). Está PROHIBIDO usar `LIKE 'PAET-%'` sobre `tipo_subacceso`. "
             "Para filtrar una sede o población específica dentro de ellas, usa `subacceso.subtipo_subacceso` "
@@ -208,11 +227,11 @@ class NL2SQLEngine:
             "`genero`. Sus únicas columnas son `id` (`'F'`, `'M'`, `'NB'`, `'ND'`, `'T'`) y `descripcion` (`'Femenino'`, "
             "`'Masculino'`, `'No Binario'`, `'No Disponible'`, `'Transgénero'`). Para filtrar por mujeres u hombres, "
             "usa `pe.genero_id = 'F'` (o `g.descripcion = 'Femenino'`), y NUNCA escribas `g.genero`.\n"
-            "13. REGLA DE EGRESADOS POR COHORTE DE INGRESO: Cuando la consulta pregunte por egresados de una cohorte específica "
-            "(ej. 'egresados ... de la cohorte 2018 2' o 'cohorte 2018-2'), filtra usando la tabla `egreso` unida con "
-            "`historia_academica` (`e.historia_academica_id = ha.id`), `persona` (`ha.persona_id = pe.id`), `programa` (`e.programa_id = p.id`) "
-            "y `facultad` (`p.facultad_id = f.id`), aplicando el filtro de cohorte sobre `e.apertura LIKE '2018-2%'` "
-            "(o `ha.apertura LIKE '2018-2%'`)."
+            "13. REGLA DE DESAMBIGUACIÓN TEMPORAL EN EGRESADOS (Periodo de Grado vs. Cohorte de Ingreso):\n"
+            "    - Si la pregunta dice 'egresados en el periodo <YYYY-PS>', 'graduados en el periodo <YYYY-PS>' o 'graduados en <YYYY-PS>', "
+            "filtra obligatoriamente por `e.periodo_grado = '<YYYY-PS>'` (o `e.periodo_grado LIKE '<YYYY-PS>%'`).\n"
+            "    - Únicamente filtra por cohorte inicial `e.apertura LIKE '<YYYY-PS>%'` (o `ha.apertura LIKE '<YYYY-PS>%'`) cuando el usuario "
+            "utilice EXPLÍCITAMENTE la palabra 'cohorte' (ej. 'egresados de la cohorte 2018-2S')."
         )
 
         prompt_parts = [
@@ -311,15 +330,38 @@ class NL2SQLEngine:
             num_ctx=4096,
         )
 
-    @staticmethod
-    def _normalize_period_expressions(text: str) -> str:
+    @classmethod
+    def _normalize_period_expressions(cls, text: str) -> str:
         """
-        Transforma mediante expresión regular cualquier mención de periodo o cohorte
-        separada por espacio o guion (ej. '2018 2', '2024 1') a la forma canónica 'YYYY-P' (ej. '2018-2').
+        Normaliza cualquier mención de periodo o cohorte semestral
+        (ej. '2024-II', '2024 ii', '2024-2', '2024 2', '2024-2s', '2018 2')
+        a la forma canónica oficial 'YYYY-1S' o 'YYYY-2S' (ej. '2024-2S').
+        Si la mención contiene sufijo explícito 'I' (intersemestral) o 'A' (anual),
+        o si el texto contiene 'intersemestral'/'anual', conserva dicho sufijo.
         """
         if not text:
             return ""
-        return re.sub(r"\b(19\d{2}|20\d{2})[\s\-]+([12])([A-Za-z]?)\b", r"\1-\2\3", text)
+
+        def _repl(match: re.Match) -> str:
+            year = match.group(1)
+            sem_raw = match.group(2).upper()
+            suffix = match.group(3).upper() if match.group(3) else ""
+
+            sem_num = "1" if sem_raw in ("I", "1") else "2"
+
+            if suffix in ("I", "A"):
+                final_suffix = suffix
+            elif "intersemestral" in text.lower():
+                final_suffix = "I"
+            elif "anual" in text.lower():
+                final_suffix = "A"
+            else:
+                final_suffix = "S"
+
+            return f"{year}-{sem_num}{final_suffix}"
+
+        pattern = r"\b(19\d{2}|20\d{2})[\s\-]+(II|I|[12])(?:[\s\-]*([SIAIsia]))?\b"
+        return re.sub(pattern, _repl, text, flags=re.IGNORECASE)
 
     def process_question(
         self,

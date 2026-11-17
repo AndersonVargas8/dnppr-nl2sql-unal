@@ -238,12 +238,35 @@ class DatabaseValueProber:
     @classmethod
     def normalize_period_expressions(cls, text: str) -> str:
         """
-        Normaliza cualquier mención de periodo o cohorte separada por espacio o guion
-        (ej. '2018 2', '2024 1', '2018-2') a la forma canónica 'YYYY-P' (ej. '2018-2').
+        Normaliza cualquier mención de periodo o cohorte semestral
+        (ej. '2024-II', '2024 ii', '2024-2', '2024 2', '2024-2s', '2018 2')
+        a la forma canónica oficial 'YYYY-1S' o 'YYYY-2S' (ej. '2024-2S').
+        Si la mención contiene sufijo explícito 'I' (intersemestral) o 'A' (anual),
+        o si el texto contiene 'intersemestral'/'anual', conserva dicho sufijo.
         """
         if not text:
             return ""
-        return re.sub(r"\b(19\d{2}|20\d{2})[\s\-]+([12])([A-Za-z]?)\b", r"\1-\2\3", text)
+
+        def _repl(match: re.Match) -> str:
+            year = match.group(1)
+            sem_raw = match.group(2).upper()
+            suffix = match.group(3).upper() if match.group(3) else ""
+
+            sem_num = "1" if sem_raw in ("I", "1") else "2"
+
+            if suffix in ("I", "A"):
+                final_suffix = suffix
+            elif "intersemestral" in text.lower():
+                final_suffix = "I"
+            elif "anual" in text.lower():
+                final_suffix = "A"
+            else:
+                final_suffix = "S"
+
+            return f"{year}-{sem_num}{final_suffix}"
+
+        pattern = r"\b(19\d{2}|20\d{2})[\s\-]+(II|I|[12])(?:[\s\-]*([SIAIsia]))?\b"
+        return re.sub(pattern, _repl, text, flags=re.IGNORECASE)
 
     @classmethod
     def _normalize_text(cls, text: str) -> str:
