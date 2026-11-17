@@ -66,6 +66,19 @@ class DatabaseValueProber:
         "matriculado",
         "matricula",
         "matriculas",
+        "entre",
+        "desde",
+        "hasta",
+        "periodo",
+        "periodos",
+        "semestre",
+        "semestres",
+        "anio",
+        "anios",
+        "año",
+        "años",
+        "cohorte",
+        "cohortes",
         "de",
         "en",
         "cuantos",
@@ -354,7 +367,7 @@ class DatabaseValueProber:
 
         candidate_tokens: List[str] = []
         for tok in tokens:
-            if len(tok) <= 2 or tok.isdigit():
+            if len(tok) <= 2 or tok.isdigit() or re.match(r"^(19|20)\d{2}", tok):
                 continue
             if tok in self.STOPWORDS_ES or tok in self.SEDE_TOKENS:
                 continue
@@ -408,13 +421,14 @@ class DatabaseValueProber:
         query_phrase = " ".join(query_tokens)
         if HAS_RAPIDFUZZ and rf_fuzz is not None:
             tset_score = float(rf_fuzz.token_set_ratio(query_phrase, target_norm))
+            wratio_score = float(rf_fuzz.WRatio(query_phrase, target_norm)) if hasattr(rf_fuzz, "WRatio") else tset_score
             if hasattr(rf_fuzz, "partial_token_set_ratio"):
                 partial_score = float(rf_fuzz.partial_token_set_ratio(query_phrase, target_norm))
             elif hasattr(rf_fuzz, "partial_ratio"):
                 partial_score = float(rf_fuzz.partial_ratio(query_phrase, target_norm))
             else:
                 partial_score = tset_score
-            hybrid_ratio = max(tset_score, (0.4 * tset_score) + (0.6 * partial_score))
+            hybrid_ratio = max(tset_score, wratio_score, (0.4 * tset_score) + (0.6 * partial_score))
         else:
             hybrid_ratio = float(SequenceMatcher(None, query_phrase, target_norm).ratio() * 100.0)
 

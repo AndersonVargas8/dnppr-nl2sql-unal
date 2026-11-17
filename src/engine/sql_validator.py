@@ -160,6 +160,20 @@ class ASTSQLValidator:
                 root_node="None",
             )
 
+        # 0. Verificación temprana de marcadores o placeholders sin resolver tipo <[A-Z0-9_]+> o <...>
+        if re.search(r"<[A-Za-z0-9_]+>|<\.\.\.>", clean_sql):
+            return ValidationResult(
+                is_valid=False,
+                sanitized_sql=None,
+                error_type="UNRESOLVED_PLACEHOLDER",
+                error_message=(
+                    "No uses marcadores entre < > (como <PROGRAMA_ID_DB>). Si hay valores reales detectados en el bloque "
+                    "VALORES REALES ENCONTRADOS EN LA BASE DE DATOS o VALORES DE CATÁLOGO DETECTADOS PARA ESTA PREGUNTA, "
+                    "usa obligatoriamente su 'id' exacto; si no hay ID disponible, filtra por texto usando p.programa LIKE '%...%'."
+                ),
+                root_node="PlaceholderError",
+            )
+
         # 1. Parseo sintáctico con SQLGlot (dialecto mysql / MariaDB)
         try:
             expressions = [e for e in sqlglot.parse(clean_sql, read="mysql") if e is not None]

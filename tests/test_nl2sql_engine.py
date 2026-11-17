@@ -98,3 +98,29 @@ def test_2_nl2sql_engine_end_to_end_dnppr_queries() -> None:
         print(f"Latencia Total    : {response.latency_ms:.2f} ms")
         print(f"Síntesis Ejecutiva (Llama-3.2:3B):\n  {response.natural_language_answer}")
         print("=" * 80)
+
+
+def test_3_value_prober_stopwords_and_placeholder_blocking():
+    """
+    Verifica que:
+    1. Stopwords temporales y estructurales ('entre', 'desde', 'hasta', 'periodo', etc.)
+       se aíslen correctamente dejando únicamente el nombre de la entidad ('nutricion').
+    2. El interceptor AST bloquee tempranamente cualquier placeholder tipo <...>.
+    """
+    from src.rag.value_prober import DatabaseValueProber
+
+    prober = DatabaseValueProber()
+    q = "numero de matriculados por periodo entre 2022 y 2025 para el programa nutricion"
+    tokens, _, _ = prober.extract_candidate_info(q)
+    assert tokens == ["nutricion"], f"Se esperaba ['nutricion'], pero se obtuvo: {tokens}"
+
+    validator = ASTSQLValidator()
+    res1 = validator.validate("SELECT * FROM matricula WHERE programa_id = '<PROGRAMA_ID_DB>';")
+    assert not res1.is_valid
+    assert res1.error_type == "UNRESOLVED_PLACEHOLDER"
+    assert "<PROGRAMA_ID_DB>" in res1.error_message
+
+    res2 = validator.validate("SELECT * FROM facultad WHERE id = <FACULTAD_ID_DB>;")
+    assert not res2.is_valid
+    assert res2.error_type == "UNRESOLVED_PLACEHOLDER"
+

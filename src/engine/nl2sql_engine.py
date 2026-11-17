@@ -80,8 +80,8 @@ ORDER BY total_estudiantes DESC;
 ```
 
 Ejemplo 4 (Consulta de matriculados de una carrera específica con periodo corto YYYY-P y Active Value Grounding):
-Pregunta: Matriculados del programa de pregrado en una sede en 2024-2
-Valores encontrados en BD: id='<PROGRAMA_ID_DB>', programa='<PROGRAMA_NOMBRE_DB>', nivel='Pregrado', sede='<SEDE_NOMBRE_DB>'
+Pregunta: Matriculados del programa de pregrado de enfermeria en 2024-2
+Valores encontrados en BD: id='PRE105', programa='Enfermería', nivel='Pregrado', sede='Sede Bogotá'
 SQL:
 ```sql
 SELECT
@@ -92,7 +92,7 @@ FROM matricula AS m
 JOIN programa AS p ON m.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 JOIN sede AS s ON f.sede_id = s.id
-WHERE p.id = '<PROGRAMA_ID_DB>'
+WHERE p.id = 'PRE105'
   AND m.periodo LIKE '2024-2S%'
   AND m.cancelacion = 0
 GROUP BY p.programa, s.sede;
@@ -111,7 +111,7 @@ WHERE tb.bloqueo = 'Reserva de cupo.';
 
 Ejemplo 6 (Egresados por género y facultad de una cohorte de ingreso específica):
 Pregunta: egresados mujeres en la facultad de derecho de la cohorte 2018-2
-Valores encontrados en BD: facultad id=<FACULTAD_ID_DB>, facultad='<FACULTAD_NOMBRE_DB>', sede='<SEDE_NOMBRE_DB>'
+Valores encontrados en BD: facultad id=201, facultad='Facultad de Derecho, Ciencias Políticas y Sociales', sede='Sede Bogotá'
 SQL:
 ```sql
 SELECT
@@ -124,7 +124,7 @@ JOIN persona AS pe ON ha.persona_id = pe.id
 JOIN programa AS p ON ha.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 JOIN sede AS s ON f.sede_id = s.id
-WHERE f.id = <FACULTAD_ID_DB>
+WHERE f.id = 201
   AND pe.genero_id = 'F'
   AND e.apertura LIKE '2018-2S%'
 GROUP BY f.facultad, s.sede;
@@ -149,8 +149,8 @@ ORDER BY total_egresados DESC;
 ```
 
 Ejemplo 8 (Conteo de admitidos por periodo/convocatoria para un programa y sede):
-Pregunta: número de admitidos por periodo para un programa en una sede
-Valores encontrados en BD: id='<PROGRAMA_ID_DB>', programa='<PROGRAMA_NOMBRE_DB>', nivel='Pregrado', sede='<SEDE_NOMBRE_DB>', sede_id=<SEDE_ID_DB>
+Pregunta: número de admitidos por periodo para el programa de farmacia en bogotá
+Valores encontrados en BD: id='PRE108', programa='Farmacia', nivel='Pregrado', sede='Sede Bogotá', sede_id=1101
 SQL:
 ```sql
 SELECT
@@ -162,7 +162,7 @@ FROM admision AS a
 JOIN programa AS p ON a.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 JOIN sede AS s ON f.sede_id = s.id
-WHERE p.id = '<PROGRAMA_ID_DB>'
+WHERE p.id = 'PRE108'
 GROUP BY a.convocatoria, p.programa, s.sede
 ORDER BY a.convocatoria DESC;
 ```
@@ -226,10 +226,13 @@ class NL2SQLEngine:
             "`'Admitido'`, `'Aplazado'` y NUNCA usar sinónimos inventados como `'Abierto'` o `'Vigente'`; en `sede.sede` "
             "usar `'Sede Bogotá'`, `'Sede Medellín'`, `'Sede Manizales'`, `'Sede Palmira'`, `'Sede Orinoquía'`, `'Sede Amazonía'`, "
             "`'Sede Caribe'`, `'Sede Tumaco'`, `'Sede De La Paz'`).\n"
-            "4. FORMATO OBLIGATORIO DE PERIODOS (`YYYY-1S` / `YYYY-2S`): Todos los periodos semestrales en las columnas "
+            "4. CANONIZACIÓN ESTRICTA DE PERIODOS Y VIGENCIAS (FORMATO OFICIAL `YYYY-1S` / `YYYY-2S`):\n"
+            "    - Las columnas de periodo académico como `matricula.periodo`, `egreso.periodo_grado`, "
             "`periodo`, `apertura`, `convocatoria`, `periodo_grado`, `periodo_egreso` y `periodo_bloqueo` deben expresarse "
             "OBLIGATORIAMENTE en formato canónico `YYYY-1S` o `YYYY-2S` (ej. `'2024-2S'`). NUNCA uses números romanos "
             "(`I`, `II`) ni periodos sin letra final (`'2024-2'`). Puedes usar igualdad exacta `= '2024-2S'` o `LIKE '2024-2S%'`.\n"
+            "    - Para rangos entre años (ej. 'entre 2022 y 2025'), incluye todos los periodos del rango mediante "
+            "`m.periodo BETWEEN '2022-1S' AND '2025-2S'` (o `m.periodo >= '2022-1S' AND m.periodo <= '2025-2S'`).\n"
             "5. REGLA DE USO DE IDs DE CATÁLOGO: Cuando la sección `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
             "liste coincidencias para una carrera/programa específico, facultad, uab o asignatura mencionada en la pregunta, "
             "filtra EXCLUSIVAMENTE usando su `id` exacto (`p.id = '...'` o `m.programa_id = '...'`) verificando que "
@@ -256,16 +259,18 @@ class NL2SQLEngine:
             "`'Masculino'`, `'No Binario'`, `'No Disponible'`, `'Transgénero'`). Para filtrar por mujeres u hombres, "
             "usa `pe.genero_id = 'F'` (o `g.descripcion = 'Femenino'`), y NUNCA escribas `g.genero`.\n"
             "13. REGLA DE DESAMBIGUACIÓN TEMPORAL EN EGRESADOS (Periodo de Grado vs. Cohorte de Ingreso):\n"
-            "    - Si la pregunta dice 'egresados en el periodo <YYYY-PS>', 'graduados en el periodo <YYYY-PS>' o 'graduados en <YYYY-PS>', "
-            "filtra obligatoriamente por `e.periodo_grado = '<YYYY-PS>'` (o `e.periodo_grado LIKE '<YYYY-PS>%'`).\n"
-            "    - Únicamente filtra por cohorte inicial `e.apertura LIKE '<YYYY-PS>%'` (o `ha.apertura LIKE '<YYYY-PS>%'`) cuando el usuario "
+            "    - Si la pregunta dice 'egresados en el periodo YYYY-PS', 'graduados en el periodo YYYY-PS' o 'graduados en YYYY-PS', "
+            "filtra obligatoriamente por `e.periodo_grado = 'YYYY-PS'` (o `e.periodo_grado LIKE 'YYYY-PS%'`).\n"
+            "    - Únicamente filtra por cohorte inicial `e.apertura LIKE 'YYYY-PS%'` (o `ha.apertura LIKE 'YYYY-PS%'`) cuando el usuario "
             "utilice EXPLÍCITAMENTE la palabra 'cohorte' (ej. 'egresados de la cohorte 2018-2S').\n"
-            "14. CERO IDs INVENTADOS O COPIADOS: Está terminantemente PROHIBIDO escribir un `id` literal "
-            "(`p.id = ...`, `s.id = ...`, `f.id = ...`) que no aparezca textualmente en la sección "
-            "`### VALORES DE CATÁLOGO DETECTADOS PARA ESTA PREGUNTA` o `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS`. "
-            "NUNCA copies IDs de ejemplos previos (como 'PRE2372' o 2053) ni asumas números inventados de sede (como `s.id = 2`). "
-            "Si no hay un ID verificado en la sección de valores reales, filtra obligatoriamente usando `LIKE '%término%'` "
-            "sobre la columna de texto (`p.programa`, `s.sede`, `f.facultad`).\n"
+            "14. CERO IDs INVENTADOS Y PROHIBICIÓN TOTAL DE PLACEHOLDERS: "
+            "ESTÁ ESTRICTAMENTE PROHIBIDO generar placeholders o marcadores entre corchetes angulares como "
+            "'<PROGRAMA_ID_DB>', '<FACULTAD_ID_DB>', '<SEDE_ID>' o '<...>'. "
+            "Si la sección `VALORES DE CATÁLOGO DETECTADOS PARA ESTA PREGUNTA` o `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
+            "contiene registros con id (ej. id='PRE211', id='PRE105', facultad id=201), debes usar obligatoriamente ese valor literal exacto. "
+            "Si dicho bloque está vacío o no hay ID coincidente, NUNCA inventes IDs ni generes marcadores entre < >; "
+            "en su lugar, filtra usando LIKE sobre la columna descriptiva (ej. WHERE p.programa LIKE '%nutricion%'). "
+            "NUNCA copies ciegamente IDs de los ejemplos previos si corresponden a otro programa diferente al solicitado.\n"
             "15. PROYECCIÓN OBLIGATORIA EN TEXTO: Siempre que se filtre o agrupe por sede, facultad o programa, incluye "
             "OBLIGATORIAMENTE sus nombres en texto (`s.sede`, `f.facultad`, `p.programa`) en la cláusula `SELECT` "
             "para garantizar total transparencia e interpretabilidad en los resultados.\n"
@@ -350,10 +355,9 @@ class NL2SQLEngine:
         prompt = (
             "Eres el sistema de informes estadísticos de la Dirección Nacional de Programas Curriculares "
             "de Pregrado (DNPPr) de la Universidad Nacional de Colombia.\n"
-            "Redacta en tercera persona institucional objetiva. NUNCA menciones palabras como 'especialidad', "
-            "'maestría', 'doctorado' o 'pregrado' a menos que aparezcan textualmente en las columnas devueltas "
-            "o en la pregunta original del usuario. Si `row_count == 0`, indica únicamente que no se encontraron "
-            "registros para los criterios consultados.\n"
+            "Redacta en tercera persona institucional objetiva. Presenta las cifras de forma clara, directa y estructurada. "
+            "NUNCA menciones palabras como 'especialidad', 'maestría', 'doctorado' o 'pregrado' a menos que aparezcan "
+            "textualmente en las columnas devueltas o en la pregunta original del usuario.\n"
             "REGLAS ESTRICTAS DE ESTILO:\n"
             "- PROHIBIDO usar encabezados o cierres de carta o correo (nunca uses 'Estimado/a', 'Atentamente', "
             "'Se le informa', '[Tu nombre]' ni saludos).\n"
