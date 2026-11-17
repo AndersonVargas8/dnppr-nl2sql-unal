@@ -425,6 +425,21 @@ class GraphSchemaLinker:
 
         return "\n\n".join(ddl_blocks) + "\n\n" + "\n".join(join_lines)
 
+    def retrieve(
+        self,
+        question: str,
+        top_k: int = 5,
+        similarity_threshold: float = 0.35,
+        max_tables: int = 7,
+    ) -> RetrievedSchema:
+        """Alias de `link_schema` para recuperar el subesquema DDL conexo dada una pregunta."""
+        return self.link_schema(
+            query=question,
+            top_k=top_k,
+            similarity_threshold=similarity_threshold,
+            max_tables=max_tables,
+        )
+
     def link_schema(
         self,
         query: str,
