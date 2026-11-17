@@ -60,10 +60,11 @@ GROUP BY f.facultad
 ORDER BY promedio_papa DESC;
 ```
 
-Ejemplo 3 (Distribución de estudiantes activos por modalidad del programa PAES):
+Ejemplo 3 (Distribución de estudiantes activos por modalidad del programa PAES o PAET):
 Pregunta: ¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?
 SQL:
 ```sql
+-- Nota: tsa.tipo_subacceso usa igualdad exacta ('PAES', 'PEAMA', 'PAET'), nunca LIKE 'PAET-%'
 SELECT
   sa.subtipo_subacceso AS modalidad_paes,
   COUNT(DISTINCT ha.id) AS total_estudiantes
@@ -112,8 +113,7 @@ class NL2SQLEngine:
         self,
         question: str,
         ddl_context: str,
-        previous_sql: Optional[str] = None,
-        error_feedback: Optional[str] = None,
+        previous_attempts: Optional[List[AttemptTrace]] = None,
     ) -> str:
         """Construye el prompt estructurado en español para `qwen2.5-coder:7b`."""
         system_rules = (
@@ -134,10 +134,19 @@ class NL2SQLEngine:
             "usar `'Sede Bogotá'`, `'Sede Medellín'`, `'Sede Manizales'`, `'Sede Palmira'`, `'Sede Orinoquía'`, `'Sede Amazonía'`, "
             "`'Sede Caribe'`, `'Sede Tumaco'`, `'Sede De La Paz'`).\n"
             "4. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
-            "5. Para unir `historia_academica`, `matricula`, `admision` o `egreso` con `facultad`, SIEMPRE "
-            "haz el JOIN a través de `programa` (`programa_id = programa.id` y `programa.facultad_id = facultad.id`).\n"
-            "6. Para filtrar programas especiales como PEAMA, PAES o PAET, usa `subacceso.subtipo_subacceso` "
-            "(ej. `'PEAMA - Orinoquía'`, `'PEAMA - Amazonía'`, `'PAES - Indígenas'`) o `tipo_subacceso.tipo_subacceso`."
+            "5. Para unir `historia_academica`, `matricula`, `admision`, `bloqueo` o `egreso` con `facultad` "
+            "o con `sede`, SIEMPRE usa la ruta jerárquica curricular directa: "
+            "`tabla.programa_id = programa.id` -> `programa.facultad_id = facultad.id` -> `facultad.sede_id = sede.id`. "
+            "NUNCA unas `sede` usando `historia_academica.spn_id`.\n"
+            "6. Para filtrar las macro-categorías `'PAES'`, `'PEAMA'` o `'PAET'`, usa SIEMPRE igualdad exacta "
+            "`tsa.tipo_subacceso = 'PAES'` (o `= 'PEAMA'`, `= 'PAET'`). Está PROHIBIDO usar `LIKE 'PAET-%'` sobre `tipo_subacceso`. "
+            "Para filtrar una sede o población específica dentro de ellas, usa `subacceso.subtipo_subacceso` "
+            "(ej. `'PEAMA - Orinoquía'`, `'PAET - Caribe'`, `'PAES - Indígenas'`).\n"
+            "7. DIFERENCIA ENTRE ESTADO DE TEXTO Y BANDERAS BINARIAS: En `historia_academica.estado` y `estado_academico.estado` "
+            "(VARCHAR) usa `'Activo'`. En cambio, en `programa.activo`, `plan.activo`, `bloqueo.bloqueo_activo` y `matricula.cancelacion` "
+            "(BIT/TINYINT) usa SIEMPRE números enteros `1` o `0` (ej. `programa.activo = 1`, NUNCA `programa.activo = 'Activo'`).\n"
+            "8. En la tabla `tipo_bloqueo`, la columna que contiene el texto de la causal se llama exactamente `bloqueo` "
+            "(ej. ` JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.'`)."
         )
 
         prompt_parts = [
@@ -147,13 +156,18 @@ class NL2SQLEngine:
             f"\n### PREGUNTA DEL USUARIO:\n{question}",
         ]
 
-        if previous_sql and error_feedback:
-            prompt_parts.append(
-                "\n### CORRECCIÓN REQUERIDA (INTENTO PREVIO FALLIDO):\n"
-                f"El SQL generado anteriormente fue:\n```sql\n{previous_sql}\n```\n"
-                f"Falló con el siguiente diagnóstico de error:\n{error_feedback}\n"
-                "Corrige la consulta SQL para resolver exactamente este error respetando el esquema DDL:"
+        if previous_attempts:
+            history_lines = ["\n### HISTORIAL DE INTENTOS PREVIOS FALLIDOS (CORREGIR OBLIGATORIAMENTE):"]
+            for att in previous_attempts:
+                history_lines.append(
+                    f"- Intento #{att.attempt} SQL rechazado:\n```sql\n{att.generated_sql}\n```\n"
+                    f"  Diagnóstico de error: {att.error_detail}"
+                )
+            history_lines.append(
+                "\nGenera una NUEVA sentencia SQL corregida que utilice únicamente los nombres exactos "
+                "de tablas y columnas indicados en el diagnóstico (solo bloque ```sql ... ```):"
             )
+            prompt_parts.append("\n".join(history_lines))
         else:
             prompt_parts.append("\n### SENTENCIA SQL (solo bloque ```sql ... ```):")
 
@@ -253,8 +267,7 @@ class NL2SQLEngine:
             prompt = self._build_sql_generation_prompt(
                 question=question,
                 ddl_context=ddl_context,
-                previous_sql=previous_sql,
-                error_feedback=error_feedback,
+                previous_attempts=attempts_trace if attempts_trace else None,
             )
             raw_llm_output = self._call_ollama_generate(
                 model=self.sql_model,

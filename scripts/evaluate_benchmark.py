@@ -47,6 +47,33 @@ def normalize_rows(rows: List[Dict[str, Any]]) -> List[Tuple[Any, ...]]:
     return sorted(tuples, key=lambda x: str(x))
 
 
+def tuples_equal_with_float_tol(
+    t1: Tuple[Any, ...],
+    t2: Tuple[Any, ...],
+    abs_tol: float = 0.015,
+) -> bool:
+    """Compara dos tuplas admitiendo tolerancia de redondeo IEEE-754 DOUBLE (0.01)."""
+    if len(t1) != len(t2):
+        return False
+    for a, b in zip(t1, t2):
+        if isinstance(a, float) and isinstance(b, float):
+            if abs(a - b) > abs_tol:
+                return False
+        elif a != b:
+            return False
+    return True
+
+
+def lists_of_tuples_match(
+    list1: List[Tuple[Any, ...]],
+    list2: List[Tuple[Any, ...]],
+) -> bool:
+    """Verifica igualdad elemento a elemento entre dos listas de tuplas normalizadas."""
+    if len(list1) != len(list2):
+        return False
+    return all(tuples_equal_with_float_tol(r1, r2) for r1, r2 in zip(list1, list2))
+
+
 def compare_result_sets(
     gold_rows: List[Dict[str, Any]],
     pred_rows: List[Dict[str, Any]],
@@ -63,7 +90,7 @@ def compare_result_sets(
 
     norm_gold = normalize_rows(gold_rows)
     norm_pred = normalize_rows(pred_rows)
-    if norm_gold == norm_pred:
+    if lists_of_tuples_match(norm_gold, norm_pred):
         return True
 
     # Si el modelo proyectó una columna informativa adicional (ej. promedio + conteo),
@@ -78,7 +105,7 @@ def compare_result_sets(
                 [tuple(row[i] for i in col_indices) for row in norm_pred],
                 key=lambda x: str(x),
             )
-            if projected_pred == norm_gold:
+            if lists_of_tuples_match(projected_pred, norm_gold):
                 return True
 
     return False

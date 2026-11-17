@@ -1,0 +1,270 @@
+{
+  "benchmark_name": "DNPPr Text-to-SQL Benchmark (Universidad Nacional de Colombia)",
+  "models": {
+    "embedding_model": "bge-m3",
+    "sql_slm": "qwen2.5-coder:7b",
+    "synthesis_slm": "llama3.2:3b"
+  },
+  "metrics": {
+    "total_queries": 10,
+    "execution_accuracy_count": 9,
+    "execution_accuracy_pct": 90.0,
+    "first_pass_ex_count": 8,
+    "first_pass_ex_pct": 80.0,
+    "recovered_by_self_correction_count": 1,
+    "recovered_by_self_correction_pct": 10.0,
+    "average_latency_ms": 9977.17,
+    "average_schema_reduction_pct": 68.8
+  },
+  "complexity_breakdown": {
+    "Basica": {
+      "total": 3,
+      "correct": 3,
+      "ex_accuracy_pct": 100.0
+    },
+    "Intermedia": {
+      "total": 4,
+      "correct": 3,
+      "ex_accuracy_pct": 75.0
+    },
+    "Compleja": {
+      "total": 3,
+      "correct": 3,
+      "ex_accuracy_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "DNPPr-01",
+      "complexity": "Basica",
+      "category": "Conteo simple de catálogo curricular",
+      "question": "¿Cuántos programas curriculares activos existen en total en la universidad?",
+      "gold_sql": "SELECT COUNT(*) AS total_programas_activos FROM programa WHERE activo = 1;",
+      "predicted_sql": "SELECT COUNT(*) AS total_programas_curriculares_activos FROM programa WHERE activo = 1;",
+      "execution_match": true,
+      "attempts_count": 2,
+      "recovered_by_self_correction": true,
+      "gold_row_count": 1,
+      "predicted_row_count": 1,
+      "retrieved_tables": [
+        "programa",
+        "historia_academica",
+        "plan",
+        "estado_academico",
+        "egreso",
+        "trayectoria_academica"
+      ],
+      "schema_reduction_pct": 76.0,
+      "latency_ms": 11006.81,
+      "error": null
+    },
+    {
+      "id": "DNPPr-02",
+      "complexity": "Basica",
+      "category": "Agrupación por nivel académico",
+      "question": "¿Cuántos programas curriculares activos hay por cada nivel académico (columna nivel), ordenados de mayor a menor?",
+      "gold_sql": "SELECT n.nivel, COUNT(p.id) AS total_programas FROM programa AS p JOIN nivel AS n ON p.nivel_id = n.id WHERE p.activo = 1 GROUP BY n.nivel ORDER BY total_programas DESC;",
+      "predicted_sql": "SELECT n.nivel AS nivel, COUNT(DISTINCT p.id) AS total_programas_activos FROM programa AS p JOIN nivel AS n ON p.nivel_id = n.id WHERE p.activo = 1 GROUP BY n.nivel ORDER BY total_programas_activos DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 2,
+      "predicted_row_count": 2,
+      "retrieved_tables": [
+        "nivel",
+        "programa",
+        "tipologia_linea_acta",
+        "historia_academica",
+        "plan"
+      ],
+      "schema_reduction_pct": 80.0,
+      "latency_ms": 6188.17,
+      "error": null
+    },
+    {
+      "id": "DNPPr-03",
+      "complexity": "Basica",
+      "category": "Agrupación organizacional por sede",
+      "question": "¿Cuántas facultades tiene registradas cada sede de la universidad, ordenadas de mayor a menor cantidad de facultades?",
+      "gold_sql": "SELECT s.sede, COUNT(f.id) AS total_facultades FROM facultad AS f JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_facultades DESC;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT f.facultad) AS total_facultades FROM sede AS s JOIN facultad AS f ON s.id = f.sede_id GROUP BY s.sede ORDER BY total_facultades DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 9,
+      "predicted_row_count": 9,
+      "retrieved_tables": [
+        "facultad",
+        "uab",
+        "sede",
+        "programa",
+        "historia_academica"
+      ],
+      "schema_reduction_pct": 80.0,
+      "latency_ms": 5500.51,
+      "error": null
+    },
+    {
+      "id": "DNPPr-04",
+      "complexity": "Intermedia",
+      "category": "Conteo único de matriculados por sede",
+      "question": "¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?",
+      "gold_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT m.historia_academica_id) AS total_estudiantes_unicos FROM matricula AS m JOIN programa AS p ON m.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE m.periodo = '2025-1S' AND m.cancelacion = 0 GROUP BY s.sede ORDER BY total_estudiantes_unicos DESC;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT m.historia_academica_id) AS total_estudiantes_unicos FROM matricula AS m JOIN programa AS p ON m.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE m.periodo = '2025-1S' AND m.cancelacion = 0 GROUP BY s.sede ORDER BY total_estudiantes_unicos DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 7,
+      "predicted_row_count": 7,
+      "retrieved_tables": [
+        "matricula",
+        "historia_academica",
+        "trayectoria_academica",
+        "estado_academico",
+        "sede",
+        "programa",
+        "facultad"
+      ],
+      "schema_reduction_pct": 72.0,
+      "latency_ms": 9165.68,
+      "error": null
+    },
+    {
+      "id": "DNPPr-05",
+      "complexity": "Intermedia",
+      "category": "Filtro de inclusión PAES",
+      "question": "¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?",
+      "gold_sql": "SELECT sa.subtipo_subacceso AS modalidad_paes, COUNT(DISTINCT ha.id) AS total_estudiantes FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAES' AND ha.estado = 'Activo' GROUP BY sa.subtipo_subacceso ORDER BY total_estudiantes DESC;",
+      "predicted_sql": "SELECT sa.subtipo_subacceso AS modalidad_paes, COUNT(DISTINCT ha.id) AS total_estudiantes FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAES' AND ha.estado = 'Activo' GROUP BY sa.subtipo_subacceso ORDER BY total_estudiantes DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 5,
+      "predicted_row_count": 5,
+      "retrieved_tables": [
+        "historia_academica",
+        "subacceso",
+        "egreso",
+        "programa",
+        "matricula",
+        "tipo_subacceso"
+      ],
+      "schema_reduction_pct": 76.0,
+      "latency_ms": 7881.52,
+      "error": null
+    },
+    {
+      "id": "DNPPr-06",
+      "complexity": "Intermedia",
+      "category": "Filtro territorial PAET",
+      "question": "¿Cuántos estudiantes activos pertenecen a cada modalidad (subtipo_subacceso) cuando el tipo_subacceso es igual a 'PAET', ordenados de mayor a menor?",
+      "gold_sql": "SELECT sa.subtipo_subacceso AS modalidad_paet, COUNT(DISTINCT ha.id) AS total_estudiantes FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAET' AND ha.estado = 'Activo' GROUP BY sa.subtipo_subacceso ORDER BY total_estudiantes DESC;",
+      "predicted_sql": "SELECT sa.subtipo_subacceso AS modalidad_paet, COUNT(DISTINCT ha.id) AS total_estudiantes FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAET' AND ha.estado = 'Activo' GROUP BY sa.subtipo_subacceso ORDER BY total_estudiantes DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 8,
+      "predicted_row_count": 8,
+      "retrieved_tables": [
+        "subacceso",
+        "tipo_subacceso",
+        "historia_academica",
+        "admision",
+        "tipologia_linea_acta",
+        "linea_acta"
+      ],
+      "schema_reduction_pct": 76.0,
+      "latency_ms": 8783.98,
+      "error": null
+    },
+    {
+      "id": "DNPPr-07",
+      "complexity": "Intermedia",
+      "category": "Bloqueos y reservas de cupo",
+      "question": "¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal 'Reserva de cupo.'?",
+      "gold_sql": "SELECT COUNT(*) AS total_reservas_cupo FROM bloqueo AS b JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.';",
+      "predicted_sql": "",
+      "execution_match": false,
+      "attempts_count": 3,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 1,
+      "predicted_row_count": 0,
+      "retrieved_tables": [],
+      "schema_reduction_pct": 0.0,
+      "latency_ms": 18003.61,
+      "error": "El motor NL2SQL agotó los 3 intentos de autocorrección. Último diagnóstico: [SCHEMA_MISMATCH] La columna 'causa' no existe en ninguna de las tablas consultadas (bloqueo). Columnas disponibles: bloqueo: [apertura, bloqueo_activo, convocatoria, created_at, fecha_bloqueo, fecha_desbloqueo, historia_academica_id, id, nueva_hist_academica, num_historia_academica, periodo_bloqueo, periodo_desbloqueo, plan_id, programa_id, tipo_bloqueo_id, tipo_desbloqueo_id, updated_at]."
+    },
+    {
+      "id": "DNPPr-08",
+      "complexity": "Compleja",
+      "category": "Promedio PAPA y conteo PEAMA por facultad",
+      "question": "¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?",
+      "gold_sql": "SELECT f.facultad AS nombre_facultad, ROUND(AVG(ha.papa), 2) AS promedio_papa, COUNT(DISTINCT ha.id) AS total_historias FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id WHERE sa.subtipo_subacceso = 'PEAMA - Orinoquía' AND ha.estado = 'Activo' AND ha.papa IS NOT NULL GROUP BY f.facultad ORDER BY promedio_papa DESC;",
+      "predicted_sql": "SELECT f.facultad AS nombre_facultad, ROUND(AVG(ha.papa), 2) AS promedio_papa, COUNT(DISTINCT ha.id) AS total_historias FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id WHERE sa.subtipo_subacceso = 'PEAMA - Orinoquía' AND ha.estado = 'Activo' AND NOT ha.papa IS NULL GROUP BY f.facultad ORDER BY promedio_papa DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 20,
+      "predicted_row_count": 20,
+      "retrieved_tables": [
+        "historia_academica",
+        "subacceso",
+        "facultad",
+        "programa",
+        "sede",
+        "tipo_subacceso"
+      ],
+      "schema_reduction_pct": 76.0,
+      "latency_ms": 9584.94,
+      "error": null
+    },
+    {
+      "id": "DNPPr-09",
+      "complexity": "Compleja",
+      "category": "Graduados en egreso por sede",
+      "question": "¿Cuántos graduados registrados en la tabla egreso hubo por cada sede en el periodo_grado '2024-2S', ordenados de mayor a menor?",
+      "gold_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 7,
+      "predicted_row_count": 7,
+      "retrieved_tables": [
+        "egreso",
+        "historia_academica",
+        "matricula",
+        "trayectoria_academica",
+        "sede",
+        "programa",
+        "facultad"
+      ],
+      "schema_reduction_pct": 72.0,
+      "latency_ms": 11714.8,
+      "error": null
+    },
+    {
+      "id": "DNPPr-10",
+      "complexity": "Compleja",
+      "category": "Unidades Académicas Básicas y asignaturas por sede",
+      "question": "¿Cuántas asignaturas están asociadas a las Unidades Académicas Básicas (uab) de cada sede, mostrando el nombre de la sede y el total de asignaturas de mayor a menor?",
+      "gold_sql": "SELECT s.sede, COUNT(a.id) AS total_asignaturas FROM asignatura AS a JOIN uab AS u ON a.cod_uab = u.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT a.id) AS total_asignaturas FROM asignatura AS a JOIN uab AS u ON a.cod_uab = u.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC LIMIT 500;",
+      "execution_match": true,
+      "attempts_count": 1,
+      "recovered_by_self_correction": false,
+      "gold_row_count": 9,
+      "predicted_row_count": 9,
+      "retrieved_tables": [
+        "uab",
+        "asignatura",
+        "sede",
+        "facultad",
+        "plan"
+      ],
+      "schema_reduction_pct": 80.0,
+      "latency_ms": 11941.64,
+      "error": null
+    }
+  ]
+}

@@ -286,13 +286,18 @@ class ASTSQLValidator:
                 valid_cols = self.table_columns_map[real_table]
                 if col_low not in valid_cols:
                     cols_str = ", ".join(sorted(valid_cols))
+                    hint = (
+                        " Sugerencia: para filtrar vigencia activa en esta tabla use `activo = 1`."
+                        if col_low == "estado" and "activo" in valid_cols
+                        else ""
+                    )
                     return ValidationResult(
                         is_valid=False,
                         sanitized_sql=None,
                         error_type="SCHEMA_MISMATCH",
                         error_message=(
                             f"La columna '{col_node.table}.{col_name}' no existe en la tabla '{real_table}'. "
-                            f"Columnas válidas en '{real_table}': [{cols_str}]."
+                            f"Columnas válidas en '{real_table}': [{cols_str}].{hint}"
                         ),
                         root_node=root_name,
                     )
@@ -306,6 +311,12 @@ class ASTSQLValidator:
                         f"{t}: [{', '.join(sorted(self.table_columns_map[t]))}]"
                         for t in dict.fromkeys(referenced_tables)
                     )
+                    has_activo = any("activo" in self.table_columns_map[t] for t in referenced_tables)
+                    hint = (
+                        " Sugerencia: la tabla consultada no tiene columna 'estado'; para filtrar registros activos use `WHERE activo = 1`."
+                        if col_low == "estado" and has_activo
+                        else ""
+                    )
                     return ValidationResult(
                         is_valid=False,
                         sanitized_sql=None,
@@ -313,7 +324,32 @@ class ASTSQLValidator:
                         error_message=(
                             f"La columna '{col_name}' no existe en ninguna de las tablas consultadas "
                             f"({', '.join(dict.fromkeys(referenced_tables))}). "
-                            f"Columnas disponibles: {available_summary}."
+                            f"Columnas disponibles: {available_summary}.{hint}"
+                        ),
+                        root_node=root_name,
+                    )
+
+        # 5c. Validación de tipos en comparaciones (prevenir comparar BIT/TINYINT con strings como activo = 'Activo')
+        binary_flag_cols = {
+            "activo",
+            "bloqueo_activo",
+            "cancelacion",
+            "tiene_convenio",
+            "es_definitivo",
+            "historia_final",
+            "matriculado_periodo_activo",
+        }
+        for eq_node in root_expr.find_all(exp.EQ):
+            left, right = eq_node.left, eq_node.right
+            if isinstance(left, exp.Column) and isinstance(right, exp.Literal) and right.is_string:
+                if left.name.lower() in binary_flag_cols:
+                    return ValidationResult(
+                        is_valid=False,
+                        sanitized_sql=None,
+                        error_type="SCHEMA_MISMATCH",
+                        error_message=(
+                            f"La columna '{left.name}' es un indicador binario (BIT/TINYINT). "
+                            f"Use `{left.name} = 1` o `{left.name} = 0` en lugar del literal de texto '{right.this}'."
                         ),
                         root_node=root_name,
                     )

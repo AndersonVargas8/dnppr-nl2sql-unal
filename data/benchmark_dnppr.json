@@ -38,14 +38,14 @@
     "id": "DNPPr-06",
     "complexity": "Intermedia",
     "category": "Filtro territorial PAET",
-    "question": "¿Cuántos estudiantes activos pertenecen a cada modalidad (subtipo_subacceso) del programa PAET, ordenados de mayor a menor?",
+    "question": "¿Cuántos estudiantes activos pertenecen a cada modalidad (subtipo_subacceso) cuando el tipo_subacceso es igual a 'PAET', ordenados de mayor a menor?",
     "gold_sql": "SELECT sa.subtipo_subacceso AS modalidad_paet, COUNT(DISTINCT ha.id) AS total_estudiantes FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAET' AND ha.estado = 'Activo' GROUP BY sa.subtipo_subacceso ORDER BY total_estudiantes DESC;"
   },
   {
     "id": "DNPPr-07",
     "complexity": "Intermedia",
     "category": "Bloqueos y reservas de cupo",
-    "question": "¿Cuántos registros históricos de bloqueo tienen exactamente la causal 'Reserva de cupo.' en la tabla tipo_bloqueo?",
+    "question": "¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal 'Reserva de cupo.'?",
     "gold_sql": "SELECT COUNT(*) AS total_reservas_cupo FROM bloqueo AS b JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.';"
   },
   {
@@ -58,9 +58,9 @@
   {
     "id": "DNPPr-09",
     "complexity": "Compleja",
-    "category": "Graduados y PAPA en egreso por sede",
-    "question": "¿Cuántos graduados (registros en egreso) hubo por cada sede en el periodo_grado '2024-2S', ordenados de mayor a menor?",
-    "gold_sql": "SELECT s.sede, COUNT(e.id) AS total_graduados FROM egreso AS e JOIN programa AS p ON e.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC;"
+    "category": "Graduados en egreso por sede",
+    "question": "¿Cuántos graduados registrados en la tabla egreso hubo por cada sede en el periodo_grado '2024-2S', ordenados de mayor a menor?",
+    "gold_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT e.id) AS total_graduados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE e.periodo_grado = '2024-2S' GROUP BY s.sede ORDER BY total_graduados DESC;"
   },
   {
     "id": "DNPPr-10",

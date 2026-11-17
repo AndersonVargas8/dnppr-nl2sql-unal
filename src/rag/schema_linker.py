@@ -212,33 +212,51 @@ class GraphSchemaLinker:
 
         query_lower = query.lower()
 
-        # Regla estructural 1: Si se consulta por facultad junto con tablas estudiantiles
+        # Regla estructural 1: Si se consulta por facultad o sede junto con tablas estudiantiles
         # (historia_academica, admision, matricula, egreso, bloqueo, linea_acta),
-        # `programa` es la tabla puente jerárquica obligatoria hacia `facultad`
-        # (evita el falso join directo historia_academica.spn_id = facultad.sede_id).
-        if "facultad" in active_nodes and (active_nodes & self.STUDENT_FACT_TABLES):
-            if "programa" not in active_nodes and "uab" not in active_nodes:
-                active_nodes.add("programa")
-                bridge_nodes.append("programa")
-
-        # Regla estructural 2: Si la consulta menciona explícitamente facultad y aún no está en active_nodes
+        # la ruta jerárquica curricular obligatoria es `tabla -> programa -> facultad -> sede`
+        # (evita el falso join por `spn_id`, que es NULL para todos los estudiantes regulares).
         if "facultad" in query_lower and "facultad" not in active_nodes:
             active_nodes.add("facultad")
             bridge_nodes.append("facultad")
-            if (active_nodes & self.STUDENT_FACT_TABLES) and "programa" not in active_nodes:
-                active_nodes.add("programa")
-                bridge_nodes.append("programa")
 
-        # Regla estructural 3: Si se consulta por sede o nombres de sedes territoriales/andinas
+        if ("programa" in query_lower or "carrera" in query_lower) and "programa" not in active_nodes:
+            active_nodes.add("programa")
+            bridge_nodes.append("programa")
+
         sede_keywords = (
             "sede", "bogotá", "bogota", "medellín", "medellin", "manizales",
             "palmira", "orinoquía", "orinoquia", "amazonía", "amazonia",
             "caribe", "tumaco", "de la paz", "spn",
         )
         if any(kw in query_lower for kw in sede_keywords) and "sede" not in active_nodes:
-            if "subacceso" in active_nodes or "facultad" in active_nodes or "historia_academica" in active_nodes:
-                active_nodes.add("sede")
-                bridge_nodes.append("sede")
+            active_nodes.add("sede")
+            bridge_nodes.append("sede")
+
+        if ("facultad" in active_nodes or "sede" in active_nodes) and (
+            active_nodes & self.STUDENT_FACT_TABLES
+        ):
+            for hierarchical_bridge in ("programa", "facultad"):
+                if hierarchical_bridge not in active_nodes:
+                    active_nodes.add(hierarchical_bridge)
+                    bridge_nodes.append(hierarchical_bridge)
+
+        # Regla estructural 2: Si `subacceso` está activo y se consulta por macro-modalidad PAES/PEAMA/PAET,
+        # asegurar que `tipo_subacceso` esté presente en el subgrafo.
+        if "subacceso" in active_nodes and any(
+            k in query_lower for k in ("paes", "peama", "paet", "modalidad")
+        ):
+            if "tipo_subacceso" not in active_nodes:
+                active_nodes.add("tipo_subacceso")
+                bridge_nodes.append("tipo_subacceso")
+
+        # Regla estructural 3: Si `bloqueo` está activo, asegurar su catálogo `tipo_bloqueo`
+        if "bloqueo" in active_nodes and (
+            "bloqueo" in query_lower or "reserva" in query_lower or "causal" in query_lower
+        ):
+            if "tipo_bloqueo" not in active_nodes:
+                active_nodes.add("tipo_bloqueo")
+                bridge_nodes.append("tipo_bloqueo")
 
         # Reparación iterativa de componentes desconectadas mediante caminos más cortos (Steiner Tree aprox.)
         subg = self.graph.subgraph(active_nodes)
@@ -286,11 +304,21 @@ class GraphSchemaLinker:
             if any(k in query_lower for k in ("peama", "paes", "paet", "especial")):
                 if "subacceso" in active_nodes:
                     core_nodes.add("subacceso")
+                if "tipo_subacceso" in active_nodes:
+                    core_nodes.add("tipo_subacceso")
             if any(k in query_lower for k in sede_keywords):
                 if "sede" in active_nodes:
                     core_nodes.add("sede")
+                if active_nodes & self.STUDENT_FACT_TABLES:
+                    for t in ("programa", "facultad"):
+                        if t in active_nodes:
+                            core_nodes.add(t)
             if "facultad" in query_lower or "programa" in query_lower or "carrera" in query_lower:
                 for t in ("facultad", "programa"):
+                    if t in active_nodes:
+                        core_nodes.add(t)
+            if any(k in query_lower for k in ("bloqueo", "reserva", "causal", "retiro")):
+                for t in ("bloqueo", "tipo_bloqueo"):
                     if t in active_nodes:
                         core_nodes.add(t)
 
@@ -412,12 +440,21 @@ class GraphSchemaLinker:
         join_lines: List[str] = ["-- RUTAS DE JOIN RECOMENDADAS:"]
         subg = self.graph.subgraph(tables)
         seen_joins: Set[str] = set()
+        has_hierarchical_sede_path = {"programa", "facultad", "sede"}.issubset(table_set)
         for u, v, data in subg.edges(data=True):
             for rel in data.get("relationships", [data]):
                 src_t = rel["source_table"]
                 src_c = rel["source_col"]
                 tgt_t = rel["target_table"]
                 tgt_c = rel["target_col"]
+                # Evitar sugerir historia_academica.spn_id = sede.id cuando existe la ruta jerárquica programa -> facultad -> sede
+                if (
+                    has_hierarchical_sede_path
+                    and src_t == "historia_academica"
+                    and src_c == "spn_id"
+                    and tgt_t == "sede"
+                ):
+                    continue
                 join_expr = f"-- {src_t}.{src_c} = {tgt_t}.{tgt_c}"
                 if join_expr not in seen_joins:
                     seen_joins.add(join_expr)
