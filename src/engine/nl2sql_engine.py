@@ -20,7 +20,7 @@ from src.engine.db_executor import MariaDBReadOnlyExecutor
 from src.engine.sql_validator import ASTSQLValidator
 from src.rag.schema_linker import GraphSchemaLinker
 from src.rag.value_prober import DatabaseValueProber
-from src.schemas.query import AttemptTrace, QueryRequest, QueryResponse
+from src.schemas.query import AttemptTrace, ClarificationPayload, PipelineTrace, QueryRequest, QueryResponse
 
 
 FEW_SHOT_EXAMPLES_DNPPR = """
@@ -368,6 +368,7 @@ class NL2SQLEngine:
         question: str,
         synthesize_answer: bool = True,
         max_attempts: Optional[int] = None,
+        role: str = "auditor",
     ) -> QueryResponse:
         """
         Ejecuta el flujo completo de traducción NL2SQL, validación AST, ejecución en MariaDB,
@@ -378,21 +379,72 @@ class NL2SQLEngine:
         clean_question = self._normalize_period_expressions(question.strip())
 
         # Paso 1: Vinculación Semántica y Reparación de Conectividad en Grafo
+        t_sl_start = time.perf_counter()
         retrieved_schema = self.schema_linker.retrieve(clean_question)
+        schema_linking_ms = round((time.perf_counter() - t_sl_start) * 1000.0, 2)
+
         ddl_context = retrieved_schema.ddl_context
         retrieved_tables = retrieved_schema.tables
 
         # Paso 1b: Sondeo Activo de Catálogos (Active Value Grounding con Fuzzy Matching)
-        probed_values_context = self.value_prober.probe_entities(clean_question, retrieved_tables)
+        t_vp_start = time.perf_counter()
+        probed_values_context, probed_matches, clarification_payload = (
+            self.value_prober.probe_entities_with_details(clean_question, retrieved_tables)
+        )
+        value_probing_ms = round((time.perf_counter() - t_vp_start) * 1000.0, 2)
+
+        # Desambiguación Interactiva (Human-in-the-Loop)
+        if clarification_payload is not None:
+            elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+            pipe_trace: Optional[PipelineTrace] = None
+            if role == "auditor":
+                reduction_pct = round((1.0 - (len(retrieved_tables) / 25.0)) * 100.0, 1)
+                pipe_trace = PipelineTrace(
+                    normalized_question=clean_question,
+                    vector_candidates=[
+                        {"table": t, "similarity": round(float(s), 4)}
+                        for t, s in retrieved_schema.similarity_scores.items()
+                    ],
+                    bridge_tables=retrieved_schema.bridge_tables,
+                    schema_reduction_pct=reduction_pct,
+                    value_probing_matches=probed_matches,
+                    ast_validation={},
+                    timings_ms={
+                        "schema_linking_ms": schema_linking_ms,
+                        "value_probing_ms": value_probing_ms,
+                        "sql_generation_and_ast_ms": 0.0,
+                        "db_execution_ms": 0.0,
+                        "synthesis_ms": 0.0,
+                    },
+                )
+            return QueryResponse(
+                question=question,
+                sql="",
+                columns=[],
+                rows=[],
+                row_count=0,
+                natural_language_answer=clarification_payload.message,
+                retrieved_tables=retrieved_tables,
+                attempts=[],
+                latency_ms=elapsed_ms,
+                role=role,
+                pipeline_trace=pipe_trace,
+                needs_clarification=True,
+                clarification=clarification_payload,
+            )
 
         attempts_trace: List[AttemptTrace] = []
         final_sql: str = ""
         final_columns: List[str] = []
         final_rows: List[Dict[str, Any]] = []
         execution_succeeded = False
+        last_valid_validation = None
+        total_sql_gen_ast_time = 0.0
+        total_db_exec_time = 0.0
 
         # Paso 2: Generación SQL + Bucle de Auto-Corrección (Self-Correction Loop)
         for attempt_idx in range(1, limit_attempts + 1):
+            t_sql_start = time.perf_counter()
             prompt = self._build_sql_generation_prompt(
                 question=clean_question,
                 ddl_context=ddl_context,
@@ -409,6 +461,8 @@ class NL2SQLEngine:
 
             # 2a. Validación estática AST con SQLGlot
             validation = self.sql_validator.validate(raw_llm_output)
+            total_sql_gen_ast_time += (time.perf_counter() - t_sql_start)
+
             if not validation.is_valid or not validation.sanitized_sql:
                 err_msg = f"[{validation.error_type}] {validation.error_message}"
                 attempts_trace.append(
@@ -419,15 +473,16 @@ class NL2SQLEngine:
                         error_detail=err_msg,
                     )
                 )
-                previous_sql = extracted_sql or raw_llm_output
-                error_feedback = err_msg
                 continue
 
+            last_valid_validation = validation
             sanitized_sql = validation.sanitized_sql
 
             # 2b. Ejecución en MariaDB (modo solo lectura dnppr_readonly)
+            t_db_start = time.perf_counter()
             try:
                 cols, rows = self.db_executor.execute_query(sanitized_sql)
+                total_db_exec_time += (time.perf_counter() - t_db_start)
                 attempts_trace.append(
                     AttemptTrace(
                         attempt=attempt_idx,
@@ -442,6 +497,7 @@ class NL2SQLEngine:
                 execution_succeeded = True
                 break
             except (pymysql.err.OperationalError, pymysql.err.ProgrammingError, pymysql.err.InternalError) as db_exc:
+                total_db_exec_time += (time.perf_counter() - t_db_start)
                 err_msg = f"[MARIADB_ERROR] {db_exc}"
                 attempts_trace.append(
                     AttemptTrace(
@@ -451,8 +507,6 @@ class NL2SQLEngine:
                         error_detail=err_msg,
                     )
                 )
-                previous_sql = sanitized_sql
-                error_feedback = err_msg
 
         if not execution_succeeded:
             last_error = attempts_trace[-1].error_detail if attempts_trace else "Error desconocido"
@@ -463,15 +517,51 @@ class NL2SQLEngine:
 
         # Paso 3: Síntesis en Prosa Administrativa con Llama-3.2:3B
         nl_answer: Optional[str] = None
+        synthesis_ms = 0.0
         if synthesize_answer:
+            t_syn_start = time.perf_counter()
             nl_answer = self.synthesize_natural_language_answer(
                 question=clean_question,
                 executed_sql=final_sql,
                 rows=final_rows,
                 total_row_count=len(final_rows),
             )
+            synthesis_ms = round((time.perf_counter() - t_syn_start) * 1000.0, 2)
 
         elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+
+        # Telemetría de Observabilidad (PipelineTrace) para Rol Auditor
+        pipeline_trace: Optional[PipelineTrace] = None
+        if role == "auditor":
+            reduction_pct = round((1.0 - (len(retrieved_tables) / 25.0)) * 100.0, 1)
+            ast_details: Dict[str, Any] = {}
+            if last_valid_validation:
+                ast_details = {
+                    "is_valid": last_valid_validation.is_valid,
+                    "root_node": last_valid_validation.root_node,
+                    "tables": last_valid_validation.tables,
+                    "columns": last_valid_validation.columns,
+                    "has_pii": False,
+                    "has_limit": True,
+                }
+            pipeline_trace = PipelineTrace(
+                normalized_question=clean_question,
+                vector_candidates=[
+                    {"table": t, "similarity": round(float(s), 4)}
+                    for t, s in retrieved_schema.similarity_scores.items()
+                ],
+                bridge_tables=retrieved_schema.bridge_tables,
+                schema_reduction_pct=reduction_pct,
+                value_probing_matches=probed_matches,
+                ast_validation=ast_details,
+                timings_ms={
+                    "schema_linking_ms": schema_linking_ms,
+                    "value_probing_ms": value_probing_ms,
+                    "sql_generation_and_ast_ms": round(total_sql_gen_ast_time * 1000.0, 2),
+                    "db_execution_ms": round(total_db_exec_time * 1000.0, 2),
+                    "synthesis_ms": synthesis_ms,
+                },
+            )
 
         return QueryResponse(
             question=question,
@@ -483,6 +573,10 @@ class NL2SQLEngine:
             retrieved_tables=retrieved_tables,
             attempts=attempts_trace,
             latency_ms=elapsed_ms,
+            role=role,
+            pipeline_trace=pipeline_trace,
+            needs_clarification=False,
+            clarification=None,
         )
 
     def run(self, request: QueryRequest) -> QueryResponse:
@@ -491,4 +585,5 @@ class NL2SQLEngine:
             question=request.question,
             synthesize_answer=request.synthesize_answer,
             max_attempts=request.max_retries,
+            role=request.role,
         )
