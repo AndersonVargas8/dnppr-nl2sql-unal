@@ -1,0 +1,345 @@
+"""
+Motor Principal de Traducción NL2SQL con Bucle de Auto-Corrección y Síntesis Ejecutiva (`src/engine/nl2sql_engine.py`).
+Implementa los requisitos RF-04, RF-07, RF-08, RF-09, RNF-01 y RNF-04 del diseño arquitectónico de la DNPPr:
+- Paso 1: Vinculación semántica y reparación en grafo con `GraphSchemaLinker.retrieve(question)`.
+- Paso 2: Traducción determinista con `qwen2.5-coder:7b` (`temperature=0.0`, `num_ctx=4096`)
+          y bucle de autocorrección de hasta 3 intentos guiado por errores de `ASTSQLValidator` o MariaDB.
+- Paso 3: Síntesis en prosa administrativa con `llama3.2:3b` (`temperature=0.2`) sobre hasta 20 filas.
+"""
+
+import json
+import time
+from typing import Any, Dict, List, Optional
+
+import pymysql
+import requests
+
+from src.core.config import settings
+from src.engine.db_executor import MariaDBReadOnlyExecutor
+from src.engine.sql_validator import ASTSQLValidator
+from src.rag.schema_linker import GraphSchemaLinker
+from src.schemas.query import AttemptTrace, QueryRequest, QueryResponse
+
+
+FEW_SHOT_EXAMPLES_DNPPR = """
+### EJEMPLOS DE TRADUCCIÓN SQL OFICIALES (DOMINIO DNPPr - UNAL):
+
+Ejemplo 1 (Conteo único de estudiantes matriculados por sede en un periodo):
+Pregunta: ¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?
+SQL:
+```sql
+SELECT
+  s.sede AS nombre_sede,
+  COUNT(DISTINCT m.historia_academica_id) AS total_estudiantes_unicos
+FROM matricula AS m
+JOIN programa AS p ON m.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
+WHERE m.periodo = '2025-1S'
+  AND m.cancelacion = 0
+GROUP BY s.sede
+ORDER BY total_estudiantes_unicos DESC;
+```
+
+Ejemplo 2 (Promedio del PAPA de historias académicas abiertas en modalidad especial PEAMA por facultad):
+Pregunta: ¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?
+SQL:
+```sql
+SELECT
+  f.facultad AS nombre_facultad,
+  ROUND(AVG(ha.papa), 2) AS promedio_papa,
+  COUNT(DISTINCT ha.id) AS total_historias
+FROM historia_academica AS ha
+JOIN subacceso AS sa ON ha.subacceso_id = sa.id
+JOIN programa AS p ON ha.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+WHERE sa.subtipo_subacceso = 'PEAMA - Orinoquía'
+  AND ha.estado = 'Abierto'
+  AND ha.papa IS NOT NULL
+GROUP BY f.facultad
+ORDER BY promedio_papa DESC;
+```
+
+Ejemplo 3 (Distribución de admitidos o matriculados por modalidad PAES / PEAMA / PAET):
+Pregunta: ¿Cuántas historias académicas abiertas corresponden a cada modalidad del programa PAES?
+SQL:
+```sql
+SELECT
+  sa.subtipo_subacceso AS modalidad_paes,
+  COUNT(DISTINCT ha.id) AS total_estudiantes
+FROM historia_academica AS ha
+JOIN subacceso AS sa ON ha.subacceso_id = sa.id
+JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id
+WHERE tsa.tipo_subacceso = 'PAES'
+  AND ha.estado = 'Abierto'
+GROUP BY sa.subtipo_subacceso
+ORDER BY total_estudiantes DESC;
+```
+""".strip()
+
+
+class NL2SQLEngine:
+    """
+    Orquestador del pipeline Text-to-SQL que integra:
+    1. `GraphSchemaLinker` (ChromaDB + BGE-M3 + NetworkX)
+    2. `qwen2.5-coder:7b` vía Ollama (`temperature=0.0`, `num_ctx=4096`)
+    3. `ASTSQLValidator` (SQLGlot AST read-only & catalog guard)
+    4. `MariaDBReadOnlyExecutor` (`dnppr_readonly`)
+    5. `llama3.2:3b` vía Ollama (`temperature=0.2`) para síntesis ejecutiva.
+    """
+
+    def __init__(
+        self,
+        schema_linker: Optional[GraphSchemaLinker] = None,
+        sql_validator: Optional[ASTSQLValidator] = None,
+        db_executor: Optional[MariaDBReadOnlyExecutor] = None,
+        ollama_base_url: str = settings.OLLAMA_BASE_URL,
+        sql_model: str = settings.SLM_SQL_MODEL,
+        synthesis_model: str = settings.SLM_SYNTHESIS_MODEL,
+        max_attempts: int = 3,
+        ollama_timeout: float = 90.0,
+    ) -> None:
+        self.schema_linker = schema_linker or GraphSchemaLinker()
+        self.sql_validator = sql_validator or ASTSQLValidator()
+        self.db_executor = db_executor or MariaDBReadOnlyExecutor()
+        self.ollama_base_url = ollama_base_url.rstrip("/")
+        self.sql_model = sql_model
+        self.synthesis_model = synthesis_model
+        self.max_attempts = max_attempts
+        self.ollama_timeout = ollama_timeout
+
+    def _build_sql_generation_prompt(
+        self,
+        question: str,
+        ddl_context: str,
+        previous_sql: Optional[str] = None,
+        error_feedback: Optional[str] = None,
+    ) -> str:
+        """Construye el prompt estructurado en español para `qwen2.5-coder:7b`."""
+        system_rules = (
+            "Eres un experto en bases de datos MariaDB para la Dirección Nacional de Programas "
+            "Curriculares de Pregrado (DNPPr) de la Universidad Nacional de Colombia.\n"
+            "Tu única tarea es traducir la pregunta del usuario en UNA sentencia SQL `SELECT` válida "
+            "para MariaDB usando EXCLUSIVAMENTE las tablas y columnas definidas en el esquema DDL provisto.\n\n"
+            "REGLAS ESTRICTAS DE SINTAXIS Y NEGOCIO:\n"
+            "1. Responde ÚNICAMENTE con el código SQL dentro de un bloque ```sql ... ``` sin explicaciones.\n"
+            "2. NUNCA inventes tablas ni columnas que no estén en el DDL. NUNCA uses las columnas eliminadas "
+            "por privacidad (`documento`, `dni_director`, `dni_codirector`, `nombres`).\n"
+            "3. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
+            "4. En `historia_academica`, los valores reales de la columna `estado` son `'Abierto'`, `'Bloqueado'` "
+            "y `'Cerrado'` (para estudiantes con historia activa/abierta usa `ha.estado = 'Abierto'`). "
+            "Si en cambio usas la tabla `estado_academico` unida a `trayectoria_academica`, el valor es `'Activo'`.\n"
+            "5. Para unir `historia_academica`, `matricula`, `admision` o `egreso` con `facultad`, SIEMPRE "
+            "haz el JOIN a través de `programa` (`programa_id = programa.id` y `programa.facultad_id = facultad.id`).\n"
+            "6. Para filtrar programas especiales como PEAMA, PAES o PAET, usa `subacceso.subtipo_subacceso` "
+            "(ej. `'PEAMA - Orinoquía'`, `'PEAMA - Amazonía'`, `'PAES - Indígenas'`) o `tipo_subacceso.tipo_subacceso`."
+        )
+
+        prompt_parts = [
+            system_rules,
+            "\n### SUBESQUEMA DDL CONEXO Y RUTAS DE JOIN:\n" + ddl_context,
+            "\n" + FEW_SHOT_EXAMPLES_DNPPR,
+            f"\n### PREGUNTA DEL USUARIO:\n{question}",
+        ]
+
+        if previous_sql and error_feedback:
+            prompt_parts.append(
+                "\n### CORRECCIÓN REQUERIDA (INTENTO PREVIO FALLIDO):\n"
+                f"El SQL generado anteriormente fue:\n```sql\n{previous_sql}\n```\n"
+                f"Falló con el siguiente diagnóstico de error:\n{error_feedback}\n"
+                "Corrige la consulta SQL para resolver exactamente este error respetando el esquema DDL:"
+            )
+        else:
+            prompt_parts.append("\n### SENTENCIA SQL (solo bloque ```sql ... ```):")
+
+        return "\n".join(prompt_parts)
+
+    def _call_ollama_generate(
+        self,
+        model: str,
+        prompt: str,
+        temperature: float = 0.0,
+        num_ctx: int = 4096,
+    ) -> str:
+        """Invoca `POST {OLLAMA_BASE_URL}/api/generate` en el servidor local de Ollama."""
+        url = f"{self.ollama_base_url}/api/generate"
+        payload = {
+            "model": model,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": temperature,
+                "num_ctx": num_ctx,
+                "seed": 42,
+            },
+        }
+        response = requests.post(url, json=payload, timeout=self.ollama_timeout)
+        response.raise_for_status()
+        data = response.json()
+        return str(data.get("response", "")).strip()
+
+    def synthesize_natural_language_answer(
+        self,
+        question: str,
+        executed_sql: str,
+        rows: List[Dict[str, Any]],
+        total_row_count: int,
+    ) -> str:
+        """
+        Paso 3 (Síntesis en Prosa Administrativa con `llama3.2:3b`, `temperature=0.2`):
+        Genera una respuesta ejecutiva breve, clara y fiel a los datos recuperados (máximo 20 filas).
+        """
+        sample_rows = rows[:20]
+        rows_json = json.dumps(sample_rows, ensure_ascii=False, indent=2)
+
+        prompt = (
+            "Eres un analista de gestión académica de la Dirección Nacional de Programas Curriculares "
+            "de Pregrado (DNPPr) de la Universidad Nacional de Colombia.\n"
+            "Redacta una respuesta ejecutiva en español (1 a 3 párrafos breves o viñetas puntuales) "
+            "que responda directamente a la pregunta del usuario basándote EXCLUSIVAMENTE en los datos "
+            "recuperados que se muestran a continuación.\n"
+            "REGLAS ESTRICTAS:\n"
+            "- No inventes ni extrapoles ninguna cifra que no aparezca en los datos.\n"
+            "- Menciona los valores numéricos exactos reportados por la consulta.\n"
+            "- Si el resultado tiene 0 filas, indícalo claramente de forma cordial.\n\n"
+            f"Pregunta original: {question}\n"
+            f"Consulta SQL ejecutada: {executed_sql}\n"
+            f"Total de filas recuperadas: {total_row_count}\n"
+            f"Muestra de datos (hasta 20 filas):\n{rows_json}\n\n"
+            "Respuesta ejecutiva en prosa administrativa:"
+        )
+
+        return self._call_ollama_generate(
+            model=self.synthesis_model,
+            prompt=prompt,
+            temperature=0.2,
+            num_ctx=4096,
+        )
+
+    def process_question(
+        self,
+        question: str,
+        synthesize_answer: bool = True,
+        max_attempts: Optional[int] = None,
+    ) -> QueryResponse:
+        """
+        Ejecuta el flujo completo de traducción NL2SQL, validación AST, ejecución en MariaDB,
+        bucle de autocorrección (hasta `max_attempts` intentos) y síntesis administrativa.
+        """
+        t_start = time.perf_counter()
+        limit_attempts = max_attempts or self.max_attempts
+
+        # Paso 1: Vinculación Semántica y Reparación de Conectividad en Grafo
+        retrieved_schema = self.schema_linker.retrieve(question)
+        ddl_context = retrieved_schema.ddl_context
+        retrieved_tables = retrieved_schema.tables
+
+        attempts_trace: List[AttemptTrace] = []
+        previous_sql: Optional[str] = None
+        error_feedback: Optional[str] = None
+        final_sql: str = ""
+        final_columns: List[str] = []
+        final_rows: List[Dict[str, Any]] = []
+        execution_succeeded = False
+
+        # Paso 2: Generación SQL + Bucle de Auto-Corrección (Self-Correction Loop)
+        for attempt_idx in range(1, limit_attempts + 1):
+            prompt = self._build_sql_generation_prompt(
+                question=question,
+                ddl_context=ddl_context,
+                previous_sql=previous_sql,
+                error_feedback=error_feedback,
+            )
+            raw_llm_output = self._call_ollama_generate(
+                model=self.sql_model,
+                prompt=prompt,
+                temperature=0.0,
+                num_ctx=4096,
+            )
+            extracted_sql = self.sql_validator.extract_clean_sql(raw_llm_output)
+
+            # 2a. Validación estática AST con SQLGlot
+            validation = self.sql_validator.validate(raw_llm_output)
+            if not validation.is_valid or not validation.sanitized_sql:
+                err_msg = f"[{validation.error_type}] {validation.error_message}"
+                attempts_trace.append(
+                    AttemptTrace(
+                        attempt=attempt_idx,
+                        generated_sql=extracted_sql or raw_llm_output,
+                        status="AST_REJECTED",
+                        error_detail=err_msg,
+                    )
+                )
+                previous_sql = extracted_sql or raw_llm_output
+                error_feedback = err_msg
+                continue
+
+            sanitized_sql = validation.sanitized_sql
+
+            # 2b. Ejecución en MariaDB (modo solo lectura dnppr_readonly)
+            try:
+                cols, rows = self.db_executor.execute_query(sanitized_sql)
+                attempts_trace.append(
+                    AttemptTrace(
+                        attempt=attempt_idx,
+                        generated_sql=sanitized_sql,
+                        status="SUCCESS",
+                        error_detail=None,
+                    )
+                )
+                final_sql = sanitized_sql
+                final_columns = cols
+                final_rows = rows
+                execution_succeeded = True
+                break
+            except (pymysql.err.OperationalError, pymysql.err.ProgrammingError, pymysql.err.InternalError) as db_exc:
+                err_msg = f"[MARIADB_ERROR] {db_exc}"
+                attempts_trace.append(
+                    AttemptTrace(
+                        attempt=attempt_idx,
+                        generated_sql=sanitized_sql,
+                        status="DB_ERROR",
+                        error_detail=err_msg,
+                    )
+                )
+                previous_sql = sanitized_sql
+                error_feedback = err_msg
+
+        if not execution_succeeded:
+            last_error = attempts_trace[-1].error_detail if attempts_trace else "Error desconocido"
+            raise RuntimeError(
+                f"El motor NL2SQL agotó los {limit_attempts} intentos de autocorrección. "
+                f"Último diagnóstico: {last_error}"
+            )
+
+        # Paso 3: Síntesis en Prosa Administrativa con Llama-3.2:3B
+        nl_answer: Optional[str] = None
+        if synthesize_answer:
+            nl_answer = self.synthesize_natural_language_answer(
+                question=question,
+                executed_sql=final_sql,
+                rows=final_rows,
+                total_row_count=len(final_rows),
+            )
+
+        elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+
+        return QueryResponse(
+            question=question,
+            sql=final_sql,
+            columns=final_columns,
+            rows=final_rows,
+            row_count=len(final_rows),
+            natural_language_answer=nl_answer,
+            retrieved_tables=retrieved_tables,
+            attempts=attempts_trace,
+            latency_ms=elapsed_ms,
+        )
+
+    def run(self, request: QueryRequest) -> QueryResponse:
+        """Ejecuta una solicitud tipada `QueryRequest`."""
+        return self.process_question(
+            question=request.question,
+            synthesize_answer=request.synthesize_answer,
+            max_attempts=request.max_retries,
+        )

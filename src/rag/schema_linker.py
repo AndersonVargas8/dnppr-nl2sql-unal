@@ -310,14 +310,7 @@ class GraphSchemaLinker:
                     except nx.NetworkXNoPath:
                         pass
 
-            # 1) Eliminar siempre puentes huérfanos que ya no conectan nodos núcleo
-            for bnode in list(bridge_nodes):
-                if bnode in active_nodes and bnode not in protected:
-                    test_nodes = active_nodes - {bnode}
-                    if test_nodes and nx.is_connected(self.graph.subgraph(test_nodes)):
-                        active_nodes.remove(bnode)
-
-            # 2) Podar semillas secundarias en orden inverso de score hasta cumplir `max_tables`
+            # 1) Podar semillas secundarias en orden inverso de score hasta cumplir `max_tables`
             for candidate in reversed(seed_tables):
                 if len(active_nodes) <= max_tables:
                     break
@@ -325,6 +318,13 @@ class GraphSchemaLinker:
                     test_nodes = active_nodes - {candidate}
                     if test_nodes and nx.is_connected(self.graph.subgraph(test_nodes)):
                         active_nodes.remove(candidate)
+
+            # 2) Eliminar siempre puentes huérfanos que habían sido agregados solo para semillas podadas
+            for bnode in reversed(list(bridge_nodes)):
+                if bnode in active_nodes and bnode not in protected:
+                    test_nodes = active_nodes - {bnode}
+                    if test_nodes and nx.is_connected(self.graph.subgraph(test_nodes)):
+                        active_nodes.remove(bnode)
 
         # Ordenar las tablas finales preservando primero semillas y luego puentes
         final_tables: List[str] = []
@@ -375,15 +375,22 @@ class GraphSchemaLinker:
             col_defs: List[str] = []
             for col in tmeta.columns:
                 null_str = "NOT NULL" if not col.nullable else "DEFAULT NULL"
-                comment_parts: List[str] = [col.description]
-                if col.semantic_aliases:
-                    comment_parts.append(f"Alias: {', '.join(col.semantic_aliases[:6])}")
+                if col.name in ("created_at", "updated_at"):
+                    col_defs.append(f"  `{col.name}` {col.type} {null_str}")
+                    continue
+
+                short_desc = col.description.split(".")[0].strip()
+                if len(short_desc) > 75:
+                    short_desc = short_desc[:72] + "..."
+                comment_parts: List[str] = [short_desc]
+
                 if col.categorical_values:
-                    sample_vals = col.categorical_values[:15]
-                    vals_str = ", ".join(f"'{v}'" for v in sample_vals)
-                    if len(col.categorical_values) > 15:
-                        vals_str += ", ..."
-                    comment_parts.append(f"Valores: [{vals_str}]")
+                    sample_vals = [
+                        v for v in col.categorical_values if len(v) <= 35
+                    ][:6]
+                    if sample_vals:
+                        vals_str = ", ".join(f"'{v}'" for v in sample_vals)
+                        comment_parts.append(f"Ej: [{vals_str}]")
 
                 full_comment = " | ".join(comment_parts).replace("'", '"')
                 col_defs.append(f"  `{col.name}` {col.type} {null_str} COMMENT '{full_comment}'")
