@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNPPr Text-to-SQL | Universidad Nacional de Colombia</title>
+  <style>
+    :root {
+      --unal-green: #5b8c2a;
+      --unal-dark: #1f2937;
+      --unal-accent: #2c5234;
+      --bg-page: #f4f6f8;
+      --card-bg: #ffffff;
+      --border-color: #d1d5db;
+      --text-muted: #6b7280;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-page);
+      color: var(--unal-dark);
+    }
+    header {
+      background: linear-gradient(135deg, var(--unal-accent), var(--unal-green));
+      color: #ffffff;
+      padding: 1.25rem 2rem;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+    header p {
+      margin: 0.25rem 0 0;
+      font-size: 0.9rem;
+      opacity: 0.92;
+    }
+    main {
+      max-width: 1120px;
+      margin: 1.5rem auto;
+      padding: 0 1.25rem 3rem;
+    }
+    .card {
+      background: var(--card-bg);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+      border: 1px solid #e5e7eb;
+    }
+    .query-box textarea {
+      width: 100%;
+      min-height: 85px;
+      padding: 0.85rem;
+      font-size: 1rem;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      resize: vertical;
+      font-family: inherit;
+    }
+    .controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 0.85rem;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .presets {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .chip {
+      background: #eef5e8;
+      color: var(--unal-accent);
+      border: 1px solid #c6ddb4;
+      border-radius: 999px;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .chip:hover { background: #dfeed2; }
+    button.primary {
+      background-color: var(--unal-accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.4rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    .meta-badges {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+    }
+    .badge {
+      background: #f3f4f6;
+      border: 1px solid #e5e7eb;
+      padding: 0.25rem 0.65rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      color: #374151;
+    }
+    pre.sql-block {
+      background: #111827;
+      color: #a7f3d0;
+      padding: 1rem;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.45;
+    }
+    .table-wrapper {
+      overflow-x: auto;
+      max-height: 420px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 0.6rem 0.85rem;
+      border-bottom: 1px solid #e5e7eb;
+      text-align: left;
+    }
+    th {
+      background: #f9fafb;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+    }
+    .synthesis-text {
+      line-height: 1.6;
+      white-space: pre-line;
+      background: #f8faf7;
+      border-left: 4px solid var(--unal-green);
+      padding: 1rem 1.25rem;
+      border-radius: 6px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sistema de Consultas en Lenguaje Natural (Text-to-SQL) — DNPPr</h1>
+    <p>Dirección Nacional de Programas Curriculares de Pregrado · Universidad Nacional de Colombia</p>
+  </header>
+
+  <main>
+    <section class="card query-box">
+      <label for="questionInput"><strong>Formula tu consulta académica o curricular:</strong></label>
+      <textarea id="questionInput" placeholder="Ej. ¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?"></textarea>
+      <div class="controls">
+        <div class="presets">
+          <span class="chip" onclick="setPreset('¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?')">Matriculados por sede (2025-1S)</span>
+          <span class="chip" onclick="setPreset('¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?')">Promedio PAPA PEAMA Orinoquía</span>
+          <span class="chip" onclick="setPreset('¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?')">Estudiantes activos PAES</span>
+        </div>
+        <div>
+          <label style="font-size: 0.88rem; margin-right: 0.75rem;">
+            <input type="checkbox" id="synthCheck" checked /> Sintetizar respuesta (Llama-3.2:3B)
+          </label>
+          <button id="submitBtn" class="primary" onclick="submitQuery()">Consultar</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="resultsSection" class="hidden">
+      <div class="card">
+        <div class="meta-badges" id="metaBadges"></div>
+        <h3>Síntesis Ejecutiva Institucional</h3>
+        <div id="synthesisOutput" class="synthesis-text"></div>
+      </div>
+
+      <div class="card">
+        <h3>Datos Recuperados (<span id="rowCountLabel">0</span> filas)</h3>
+        <div class="table-wrapper" id="tableContainer"></div>
+      </div>
+
+      <div class="card">
+        <h3>Sentencia SQL Auditada (SQLGlot AST + Solo Lectura)</h3>
+        <pre id="sqlOutput" class="sql-block"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function setPreset(text) {
+      document.getElementById('questionInput').value = text;
+    }
+
+    async function submitQuery() {
+      const question = document.getElementById('questionInput').value.trim();
+      const synthesize_answer = document.getElementById('synthCheck').checked;
+      if (!question) return;
+
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.textContent = 'Procesando...';
+
+      try {
+        const res = await fetch('/api/v1/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, synthesize_answer })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert('Error: ' + (data.detail || JSON.stringify(data)));
+          return;
+        }
+        renderResult(data);
+      } catch (err) {
+        alert('Error de red: ' + err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Consultar';
+      }
+    }
+
+    function renderResult(data) {
+      document.getElementById('resultsSection').classList.remove('hidden');
+      document.getElementById('metaBadges').innerHTML = `
+        <span class="badge"><strong>Latencia:</strong> ${data.latency_ms.toFixed(0)} ms</span>
+        <span class="badge"><strong>Intentos:</strong> ${data.attempts.length}</span>
+        <span class="badge"><strong>Subgrafo (${data.retrieved_tables.length} tablas):</strong> ${data.retrieved_tables.join(', ')}</span>
+      `;
+      document.getElementById('synthesisOutput').textContent =
+        data.natural_language_answer || 'Síntesis en prosa desactivada.';
+      document.getElementById('sqlOutput').textContent = data.sql;
+      document.getElementById('rowCountLabel').textContent = data.row_count;
+
+      const container = document.getElementById('tableContainer');
+      if (!data.rows || data.rows.length === 0) {
+        container.innerHTML = '<p style="padding: 1rem;">La consulta no devolvió registros.</p>';
+        return;
+      }
+      const headers = data.columns.map(c => `<th>${c}</th>`).join('');
+      const bodyRows = data.rows.slice(0, 100).map(r => {
+        const cells = data.columns.map(c => `<td>${r[c] ?? ''}</td>`).join('');
+        return `<tr>${cells}</tr>`;
+      }).join('');
+      container.innerHTML = `<table><thead><tr>${headers}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+    }
+  </script>
+</body>
+</html>
