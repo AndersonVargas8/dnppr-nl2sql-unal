@@ -41,7 +41,7 @@ GROUP BY s.sede
 ORDER BY total_estudiantes_unicos DESC;
 ```
 
-Ejemplo 2 (Promedio del PAPA de historias académicas abiertas en modalidad especial PEAMA por facultad):
+Ejemplo 2 (Promedio del PAPA de historias académicas activas en modalidad especial PEAMA por facultad):
 Pregunta: ¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?
 SQL:
 ```sql
@@ -54,14 +54,14 @@ JOIN subacceso AS sa ON ha.subacceso_id = sa.id
 JOIN programa AS p ON ha.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 WHERE sa.subtipo_subacceso = 'PEAMA - Orinoquía'
-  AND ha.estado = 'Abierto'
+  AND ha.estado = 'Activo'
   AND ha.papa IS NOT NULL
 GROUP BY f.facultad
 ORDER BY promedio_papa DESC;
 ```
 
-Ejemplo 3 (Distribución de admitidos o matriculados por modalidad PAES / PEAMA / PAET):
-Pregunta: ¿Cuántas historias académicas abiertas corresponden a cada modalidad del programa PAES?
+Ejemplo 3 (Distribución de estudiantes activos por modalidad del programa PAES):
+Pregunta: ¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?
 SQL:
 ```sql
 SELECT
@@ -71,7 +71,7 @@ FROM historia_academica AS ha
 JOIN subacceso AS sa ON ha.subacceso_id = sa.id
 JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id
 WHERE tsa.tipo_subacceso = 'PAES'
-  AND ha.estado = 'Abierto'
+  AND ha.estado = 'Activo'
 GROUP BY sa.subtipo_subacceso
 ORDER BY total_estudiantes DESC;
 ```
@@ -121,14 +121,19 @@ class NL2SQLEngine:
             "Curriculares de Pregrado (DNPPr) de la Universidad Nacional de Colombia.\n"
             "Tu única tarea es traducir la pregunta del usuario en UNA sentencia SQL `SELECT` válida "
             "para MariaDB usando EXCLUSIVAMENTE las tablas y columnas definidas en el esquema DDL provisto.\n\n"
-            "REGLAS ESTRICTAS DE SINTAXIS Y NEGOCIO:\n"
+            "REGLAS ESTRICTAS DE SINTAXIS, VALUE GROUNDING Y NEGOCIO:\n"
             "1. Responde ÚNICAMENTE con el código SQL dentro de un bloque ```sql ... ``` sin explicaciones.\n"
             "2. NUNCA inventes tablas ni columnas que no estén en el DDL. NUNCA uses las columnas eliminadas "
             "por privacidad (`documento`, `dni_director`, `dni_codirector`, `nombres`).\n"
-            "3. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
-            "4. En `historia_academica`, los valores reales de la columna `estado` son `'Abierto'`, `'Bloqueado'` "
-            "y `'Cerrado'` (para estudiantes con historia activa/abierta usa `ha.estado = 'Abierto'`). "
-            "Si en cambio usas la tabla `estado_academico` unida a `trayectoria_academica`, el valor es `'Activo'`.\n"
+            "3. VALUE GROUNDING ESTRICTO: Para cualquier columna que tenga valores categóricos listados en los "
+            "comentarios del DDL (como `historia_academica.estado`, `sede.sede`, `nivel.nivel`, `nivel.tipo_nivel`, "
+            "`subacceso.subtipo_subacceso`, `tipo_subacceso.tipo_subacceso`, `estado_academico.estado`), debes usar "
+            "EXCLUSIVAMENTE los valores literales exactos listados en el DDL (por ejemplo, en `historia_academica.estado` "
+            "usar `'Activo'`, `'Egresado'`, `'Graduando'`, `'Abandono Definitivo'`, `'Abandono Temporal'`, `'Abandono Precoz'`, "
+            "`'Admitido'`, `'Aplazado'` y NUNCA usar sinónimos inventados como `'Abierto'` o `'Vigente'`; en `sede.sede` "
+            "usar `'Sede Bogotá'`, `'Sede Medellín'`, `'Sede Manizales'`, `'Sede Palmira'`, `'Sede Orinoquía'`, `'Sede Amazonía'`, "
+            "`'Sede Caribe'`, `'Sede Tumaco'`, `'Sede De La Paz'`).\n"
+            "4. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
             "5. Para unir `historia_academica`, `matricula`, `admision` o `egreso` con `facultad`, SIEMPRE "
             "haz el JOIN a través de `programa` (`programa_id = programa.id` y `programa.facultad_id = facultad.id`).\n"
             "6. Para filtrar programas especiales como PEAMA, PAES o PAET, usa `subacceso.subtipo_subacceso` "
@@ -193,20 +198,21 @@ class NL2SQLEngine:
         rows_json = json.dumps(sample_rows, ensure_ascii=False, indent=2)
 
         prompt = (
-            "Eres un analista de gestión académica de la Dirección Nacional de Programas Curriculares "
+            "Eres el sistema de informes estadísticos de la Dirección Nacional de Programas Curriculares "
             "de Pregrado (DNPPr) de la Universidad Nacional de Colombia.\n"
-            "Redacta una respuesta ejecutiva en español (1 a 3 párrafos breves o viñetas puntuales) "
-            "que responda directamente a la pregunta del usuario basándote EXCLUSIVAMENTE en los datos "
-            "recuperados que se muestran a continuación.\n"
-            "REGLAS ESTRICTAS:\n"
-            "- No inventes ni extrapoles ninguna cifra que no aparezca en los datos.\n"
-            "- Menciona los valores numéricos exactos reportados por la consulta.\n"
-            "- Si el resultado tiene 0 filas, indícalo claramente de forma cordial.\n\n"
+            "Redacta un resumen técnico en tercera persona institucional, objetiva e impersonal "
+            "que presente de forma clara y directa las cifras de la tabla resultante.\n"
+            "REGLAS ESTRICTAS DE ESTILO:\n"
+            "- PROHIBIDO usar encabezados o cierres de carta o correo (nunca uses 'Estimado/a', 'Atentamente', "
+            "'Se le informa', '[Tu nombre]' ni saludos).\n"
+            "- Inicia directamente con el hallazgo cuantitativo principal en tercera persona (ej. 'Según los registros "
+            "académicos consultados, se registran...').\n"
+            "- Presenta todos los valores numéricos exactos de la muestra sin inventar ni extrapolar cifras.\n"
+            "- No menciones detalles técnicos internos como cláusulas LIMIT de SQL.\n\n"
             f"Pregunta original: {question}\n"
-            f"Consulta SQL ejecutada: {executed_sql}\n"
-            f"Total de filas recuperadas: {total_row_count}\n"
-            f"Muestra de datos (hasta 20 filas):\n{rows_json}\n\n"
-            "Respuesta ejecutiva en prosa administrativa:"
+            f"Total de registros en el resultado: {total_row_count}\n"
+            f"Datos resultantes (muestra de hasta 20 filas):\n{rows_json}\n\n"
+            "Síntesis institucional objetiva:"
         )
 
         return self._call_ollama_generate(
