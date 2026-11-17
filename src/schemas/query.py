@@ -34,6 +34,10 @@ class QueryRequest(BaseModel):
         default="auditor",
         description="Rol del usuario solicitante: 'auditor' (retorna pipeline_trace completo) o 'directivo' (oculta pipeline_trace).",
     )
+    skip_clarification: bool = Field(
+        default=False,
+        description="Si es True, omite la pausa de desambiguación interactiva y selecciona automáticamente la mejor coincidencia de catálogo.",
+    )
 
 
 class ValidationResult(BaseModel):

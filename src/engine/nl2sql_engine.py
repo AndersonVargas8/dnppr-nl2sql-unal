@@ -80,17 +80,22 @@ ORDER BY total_estudiantes DESC;
 ```
 
 Ejemplo 4 (Consulta de matriculados de una carrera específica con periodo corto YYYY-P y Active Value Grounding):
-Pregunta: Matriculados de ing sistemas bogota en 2024-2
-Valores encontrados en BD: id='PRE2372', programa='Ingeniería  De Sistemas Y Computación', nivel='Pregrado', sede='Sede Bogotá'
+Pregunta: Matriculados del programa de pregrado en una sede en 2024-2
+Valores encontrados en BD: id='<PROGRAMA_ID_DB>', programa='<PROGRAMA_NOMBRE_DB>', nivel='Pregrado', sede='<SEDE_NOMBRE_DB>'
 SQL:
 ```sql
 SELECT
+  p.programa AS nombre_programa,
+  s.sede AS nombre_sede,
   COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
 FROM matricula AS m
 JOIN programa AS p ON m.programa_id = p.id
-WHERE p.id = 'PRE2372'
-  AND m.periodo LIKE '2024-2%'
-  AND m.cancelacion = 0;
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
+WHERE p.id = '<PROGRAMA_ID_DB>'
+  AND m.periodo LIKE '2024-2S%'
+  AND m.cancelacion = 0
+GROUP BY p.programa, s.sede;
 ```
 
 Ejemplo 5 (Conteo de eventos de bloqueo por causal o tipo de bloqueo):
@@ -106,19 +111,23 @@ WHERE tb.bloqueo = 'Reserva de cupo.';
 
 Ejemplo 6 (Egresados por género y facultad de una cohorte de ingreso específica):
 Pregunta: egresados mujeres en la facultad de derecho de la cohorte 2018-2
-Valores encontrados en BD: facultad id=2053, facultad='Facultad De Derecho, Ciencias Políticas Y Sociales', sede='Sede Bogotá'
+Valores encontrados en BD: facultad id=<FACULTAD_ID_DB>, facultad='<FACULTAD_NOMBRE_DB>', sede='<SEDE_NOMBRE_DB>'
 SQL:
 ```sql
 SELECT
+  f.facultad AS nombre_facultad,
+  s.sede AS nombre_sede,
   COUNT(DISTINCT e.id) AS total_egresadas
 FROM egreso AS e
 JOIN historia_academica AS ha ON e.historia_academica_id = ha.id
 JOIN persona AS pe ON ha.persona_id = pe.id
-JOIN programa AS p ON e.programa_id = p.id
+JOIN programa AS p ON ha.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
-WHERE f.id = 2053
+JOIN sede AS s ON f.sede_id = s.id
+WHERE f.id = <FACULTAD_ID_DB>
   AND pe.genero_id = 'F'
-  AND e.apertura LIKE '2018-2S%';
+  AND e.apertura LIKE '2018-2S%'
+GROUP BY f.facultad, s.sede;
 ```
 
 Ejemplo 7 (Egresados en un periodo específico por sede y facultad):
@@ -137,6 +146,25 @@ JOIN sede AS s ON f.sede_id = s.id
 WHERE e.periodo_grado = '2024-2S'
 GROUP BY s.sede, f.facultad
 ORDER BY total_egresados DESC;
+```
+
+Ejemplo 8 (Conteo de admitidos por periodo/convocatoria para un programa y sede):
+Pregunta: número de admitidos por periodo para un programa en una sede
+Valores encontrados en BD: id='<PROGRAMA_ID_DB>', programa='<PROGRAMA_NOMBRE_DB>', nivel='Pregrado', sede='<SEDE_NOMBRE_DB>', sede_id=<SEDE_ID_DB>
+SQL:
+```sql
+SELECT
+  a.convocatoria AS periodo_admision,
+  p.programa AS nombre_programa,
+  s.sede AS nombre_sede,
+  COUNT(DISTINCT a.id) AS total_admitidos
+FROM admision AS a
+JOIN programa AS p ON a.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
+WHERE p.id = '<PROGRAMA_ID_DB>'
+GROUP BY a.convocatoria, p.programa, s.sede
+ORDER BY a.convocatoria DESC;
 ```
 """.strip()
 
@@ -231,7 +259,21 @@ class NL2SQLEngine:
             "    - Si la pregunta dice 'egresados en el periodo <YYYY-PS>', 'graduados en el periodo <YYYY-PS>' o 'graduados en <YYYY-PS>', "
             "filtra obligatoriamente por `e.periodo_grado = '<YYYY-PS>'` (o `e.periodo_grado LIKE '<YYYY-PS>%'`).\n"
             "    - Únicamente filtra por cohorte inicial `e.apertura LIKE '<YYYY-PS>%'` (o `ha.apertura LIKE '<YYYY-PS>%'`) cuando el usuario "
-            "utilice EXPLÍCITAMENTE la palabra 'cohorte' (ej. 'egresados de la cohorte 2018-2S')."
+            "utilice EXPLÍCITAMENTE la palabra 'cohorte' (ej. 'egresados de la cohorte 2018-2S').\n"
+            "14. CERO IDs INVENTADOS O COPIADOS: Está terminantemente PROHIBIDO escribir un `id` literal "
+            "(`p.id = ...`, `s.id = ...`, `f.id = ...`) que no aparezca textualmente en la sección "
+            "`### VALORES DE CATÁLOGO DETECTADOS PARA ESTA PREGUNTA` o `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS`. "
+            "NUNCA copies IDs de ejemplos previos (como 'PRE2372' o 2053) ni asumas números inventados de sede (como `s.id = 2`). "
+            "Si no hay un ID verificado en la sección de valores reales, filtra obligatoriamente usando `LIKE '%término%'` "
+            "sobre la columna de texto (`p.programa`, `s.sede`, `f.facultad`).\n"
+            "15. PROYECCIÓN OBLIGATORIA EN TEXTO: Siempre que se filtre o agrupe por sede, facultad o programa, incluye "
+            "OBLIGATORIAMENTE sus nombres en texto (`s.sede`, `f.facultad`, `p.programa`) en la cláusula `SELECT` "
+            "para garantizar total transparencia e interpretabilidad en los resultados.\n"
+            "16. ENRUTAMIENTO ESTRICTO DE ADMITIDOS (`admision` vs `matricula`): Si la pregunta contiene las palabras "
+            "'admitidos', 'admitido', 'admitidas', 'admisión' o 'aspirantes admitidos', usa OBLIGATORIAMENTE la tabla "
+            "`admision` (contando `COUNT(DISTINCT a.id)` y agrupando por `a.convocatoria` o por la dimensión solicitada) "
+            "y NUNCA la tabla `matricula`. La tabla `matricula` es exclusivamente para estudiantes formalmente matriculados "
+            "en asignaturas de un semestre, mientras que los aspirantes que superaron el concurso de admisión se registran en `admision`."
         )
 
         prompt_parts = [
@@ -369,6 +411,7 @@ class NL2SQLEngine:
         synthesize_answer: bool = True,
         max_attempts: Optional[int] = None,
         role: str = "auditor",
+        skip_clarification: bool = False,
     ) -> QueryResponse:
         """
         Ejecuta el flujo completo de traducción NL2SQL, validación AST, ejecución en MariaDB,
@@ -389,7 +432,9 @@ class NL2SQLEngine:
         # Paso 1b: Sondeo Activo de Catálogos (Active Value Grounding con Fuzzy Matching)
         t_vp_start = time.perf_counter()
         probed_values_context, probed_matches, clarification_payload = (
-            self.value_prober.probe_entities_with_details(clean_question, retrieved_tables)
+            self.value_prober.probe_entities_with_details(
+                clean_question, retrieved_tables, skip_clarification=skip_clarification
+            )
         )
         value_probing_ms = round((time.perf_counter() - t_vp_start) * 1000.0, 2)
 
@@ -586,4 +631,5 @@ class NL2SQLEngine:
             synthesize_answer=request.synthesize_answer,
             max_attempts=request.max_retries,
             role=request.role,
+            skip_clarification=request.skip_clarification,
         )

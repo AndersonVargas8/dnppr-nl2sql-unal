@@ -108,6 +108,16 @@ class DatabaseValueProber:
         "genero",
         "generos",
         "sexo",
+        "numero",
+        "numeros",
+        "cantidad",
+        "cantidades",
+        "conteo",
+        "conteos",
+        "cuanto",
+        "cuantos",
+        "cuanta",
+        "cuantas",
         "admitidos",
         "admitido",
         "admitidas",
@@ -295,30 +305,60 @@ class DatabaseValueProber:
         expanded_tokens = [cls.ABBREVIATIONS_MAP.get(tok, tok) for tok in raw_tokens]
         return " ".join(expanded_tokens)
 
-    @classmethod
-    def extract_candidate_info(cls, question: str) -> Tuple[List[str], Optional[str], bool]:
+    def detect_sede_record(self, question: str) -> Optional[Dict[str, Any]]:
+        """
+        Consulta dinámicamente contra MariaDB todas las sedes reales y empareja
+        cualquier mención geográfica en la pregunta (por nombre o sinónimo).
+        """
+        sedes = self._get_sedes_catalog()
+        norm_q = self._normalize_text(question)
+        tokens = set(norm_q.split())
+
+        # 1. Emparejamiento por alias geográficos (bogota, medellin, arauca, leticia, valledupar, etc.)
+        for tok in tokens:
+            if tok in self.SEDE_TOKENS:
+                canonical = self.SEDE_TOKENS[tok]
+                for s in sedes:
+                    if s["sede"].lower() == canonical.lower():
+                        return s
+
+        # 2. Emparejamiento directo contra los nombres de la tabla sede
+        for s in sedes:
+            norm_s = s["_norm_name"]
+            key_tokens = [t for t in norm_s.split() if t not in ("sede", "de", "la")]
+            if any(t in tokens for t in key_tokens):
+                return s
+
+        return None
+
+    def extract_candidate_info(self, question: str) -> Tuple[List[str], Optional[str], bool]:
         """
         Extrae de la pregunta del usuario:
         - `candidate_tokens`: tokens candidatos de dominio (descartando stopwords, números y sedes).
         - `detected_sede`: nombre oficial de la sede si fue mencionada en la pregunta.
         - `mentions_posgrado`: True si el usuario solicita explícitamente un nivel de posgrado.
         """
-        norm_q = cls._normalize_text(question)
+        norm_q = self._normalize_text(question)
         tokens = norm_q.split()
 
-        detected_sede: Optional[str] = None
-        for tok in tokens:
-            if tok in cls.SEDE_TOKENS:
-                detected_sede = cls.SEDE_TOKENS[tok]
-                break
+        detected_sede_record = self.detect_sede_record(question) if hasattr(self, "_get_sedes_catalog") else None
+        detected_sede: Optional[str] = detected_sede_record["sede"] if detected_sede_record else None
 
-        mentions_posgrado = any(tok in cls.POSGRADO_KEYWORDS for tok in tokens)
+        if not detected_sede:
+            for tok in tokens:
+                if tok in self.SEDE_TOKENS:
+                    detected_sede = self.SEDE_TOKENS[tok]
+                    break
+
+        mentions_posgrado = any(tok in self.POSGRADO_KEYWORDS for tok in tokens)
 
         candidate_tokens: List[str] = []
         for tok in tokens:
             if len(tok) <= 2 or tok.isdigit():
                 continue
-            if tok in cls.STOPWORDS_ES or tok in cls.SEDE_TOKENS:
+            if tok in self.STOPWORDS_ES or tok in self.SEDE_TOKENS:
+                continue
+            if detected_sede_record and tok in detected_sede_record["_norm_name"].split():
                 continue
             candidate_tokens.append(tok)
 
@@ -389,6 +429,16 @@ class DatabaseValueProber:
         combined = (0.55 * avg_token_coverage) + (0.45 * hybrid_ratio) - specificity_penalty
         return round(max(0.0, min(100.0, combined)), 1)
 
+    def _get_sedes_catalog(self) -> List[Dict[str, Any]]:
+        """Carga y almacena en caché el catálogo completo de la tabla `sede` desde MariaDB."""
+        if "sede" not in self._catalog_cache:
+            sql = "SELECT id, cod_sede, sede FROM sede ORDER BY id;"
+            _, rows = self.db_executor.execute_query(sql)
+            for r in rows:
+                r["_norm_name"] = self._normalize_text(str(r.get("sede", "")))
+            self._catalog_cache["sede"] = rows
+        return self._catalog_cache["sede"]
+
     def _get_programas_catalog(self) -> List[Dict[str, Any]]:
         """Carga y almacena en caché el catálogo completo de `programa` unido con `nivel`, `facultad` y `sede`."""
         if "programa" not in self._catalog_cache:
@@ -455,7 +505,10 @@ class DatabaseValueProber:
         return self._catalog_cache["uab"]
 
     def probe_entities_with_details(
-        self, question: str, retrieved_tables: List[str]
+        self,
+        question: str,
+        retrieved_tables: List[str],
+        skip_clarification: bool = False,
     ) -> Tuple[str, List[str], Optional[ClarificationPayload]]:
         """
         Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`,
@@ -464,8 +517,11 @@ class DatabaseValueProber:
         2. Lista textual de coincidencias encontradas para auditoría.
         3. ClarificationPayload si se detectan múltiples opciones ambiguas sin especificar sede/nivel.
         """
-        candidate_tokens, detected_sede, mentions_posgrado = self.extract_candidate_info(question)
-        if not candidate_tokens:
+        detected_sede_record = self.detect_sede_record(question)
+        detected_sede = detected_sede_record["sede"] if detected_sede_record else None
+        candidate_tokens, _, mentions_posgrado = self.extract_candidate_info(question)
+
+        if not candidate_tokens and not detected_sede_record:
             return "", [], None
 
         tables_set = set(retrieved_tables)
@@ -478,6 +534,17 @@ class DatabaseValueProber:
         user_specified_level = mentions_pregrado or mentions_posgrado
         is_facultad_intent = "facultad" in question.lower()
 
+        # 0. Inyección obligatoria y vinculante de Sede Real de MariaDB
+        if detected_sede_record:
+            s_lines = [
+                "-- Catálogo `sede` (coincidencia oficial de la pregunta):",
+                f"--   id={detected_sede_record['id']}, cod_sede={detected_sede_record['cod_sede']}, sede='{detected_sede_record['sede']}'"
+            ]
+            sections.append("\n".join(s_lines))
+            matches_list.append(
+                f"sede: {detected_sede_record['sede']} (id={detected_sede_record['id']}, cod_sede={detected_sede_record['cod_sede']})"
+            )
+
         # 1. Sondeo en `programa` (umbral >= 70.0, Top-5)
         top_progs: List[Tuple[float, float, Dict[str, Any]]] = []
         if "programa" in tables_set or bool(candidate_tokens):
@@ -486,12 +553,12 @@ class DatabaseValueProber:
             for p in programas:
                 base_score = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
                 if base_score >= 70.0:
-                    # Ordenamiento secundario: priorizar coincidencia de sede y Pregrado por defecto
+                    # Ordenamiento secundario: priorizar fuertemente coincidencia de sede real y Pregrado por defecto
                     rank_boost = base_score
                     if detected_sede and p.get("sede") == detected_sede:
-                        rank_boost += 15.0
+                        rank_boost += 25.0
                     elif detected_sede and p.get("sede") != detected_sede:
-                        rank_boost -= 10.0
+                        rank_boost -= 20.0
                     if not mentions_posgrado and p.get("nivel") == "Pregrado":
                         rank_boost += 8.0
                     scored_progs.append((rank_boost, base_score, p))
@@ -512,37 +579,49 @@ class DatabaseValueProber:
                 sections.append("\n".join(lines))
 
                 # Detección de ambigüedad interactiva para `programa`
-                if not is_facultad_intent and not user_specified_level and detected_sede is None:
-                    high_matches = [p for _, s, p in top_progs if s >= 75.0]
-                    levels_found = {p.get("nivel") for p in high_matches if p.get("nivel")}
-                    sedes_found = {p.get("sede") for p in high_matches if p.get("sede")}
-                    if len(levels_found) > 1 or len(sedes_found) > 1:
+                if not is_facultad_intent and not user_specified_level and not skip_clarification:
+                    # Si hay sede detectada, filtramos primero las coincidencias dentro de esa sede
+                    candidate_pool = [
+                        p for _, s, p in top_progs
+                        if s >= 75.0 and (not detected_sede or p.get("sede") == detected_sede)
+                    ]
+                    if not candidate_pool:
+                        candidate_pool = [p for _, s, p in top_progs if s >= 75.0]
+
+                    levels_found = {p.get("nivel") for p in candidate_pool if p.get("nivel")}
+                    sedes_found = {p.get("sede") for p in candidate_pool if p.get("sede")}
+
+                    # Disparar si hay múltiples niveles en la sede o múltiples sedes si no se especificó sede
+                    if len(levels_found) > 1 or (detected_sede is None and len(sedes_found) > 1):
                         options: List[ClarificationOption] = []
                         seen_keys = set()
-                        for _, sim_s, p in top_progs:
-                            if sim_s >= 70.0:
-                                key = (p["programa"], p["nivel"], p["sede"])
-                                if key in seen_keys:
-                                    continue
-                                seen_keys.add(key)
-                                opt_label = f"{p['programa']} ({p['nivel']} - {p['sede']})"
-                                clean_q = question.rstrip("?¿. \n")
+                        for p in candidate_pool:
+                            key = (p["programa"], p["nivel"], p["sede"])
+                            if key in seen_keys:
+                                continue
+                            seen_keys.add(key)
+                            opt_label = f"{p['programa']} ({p['nivel']} - {p['sede']})"
+                            clean_q = question.rstrip("?¿. \n")
+                            if detected_sede and detected_sede.lower().replace("sede ", "") in clean_q.lower():
+                                opt_rephrased = f"{clean_q} nivel {p['nivel']}"
+                            else:
                                 opt_rephrased = f"{clean_q} en el programa {p['programa']} nivel {p['nivel']} en {p['sede']}"
-                                options.append(
-                                    ClarificationOption(
-                                        label=opt_label,
-                                        level=p.get("nivel"),
-                                        sede=p.get("sede"),
-                                        rephrased_question=opt_rephrased,
-                                    )
+                            options.append(
+                                ClarificationOption(
+                                    label=opt_label,
+                                    level=p.get("nivel"),
+                                    sede=p.get("sede"),
+                                    rephrased_question=opt_rephrased,
                                 )
-                                if len(options) >= 4:
-                                    break
+                            )
+                            if len(options) >= 4:
+                                break
                         if len(options) >= 2:
                             clarification_payload = ClarificationPayload(
                                 message=(
                                     f"Se identificaron múltiples programas académicos para '{' '.join(candidate_tokens)}' "
-                                    "en distintas sedes o niveles curriculares. Por favor seleccione la opción correspondiente:"
+                                    f"{'en ' + detected_sede if detected_sede else 'en distintas sedes'} con diferentes niveles curriculares. "
+                                    "Por favor seleccione la opción correspondiente:"
                                 ),
                                 options=options,
                             )
@@ -638,10 +717,17 @@ class DatabaseValueProber:
 
         return prompt_block, matches_list, clarification_payload
 
-    def probe_entities(self, question: str, retrieved_tables: List[str]) -> str:
+    def probe_entities(
+        self,
+        question: str,
+        retrieved_tables: List[str],
+        skip_clarification: bool = False,
+    ) -> str:
         """
         Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`
         y retorna el bloque formateado con los IDs exactos para inyectar en el prompt del SLM.
         """
-        prompt_block, _, _ = self.probe_entities_with_details(question, retrieved_tables)
+        prompt_block, _, _ = self.probe_entities_with_details(
+            question, retrieved_tables, skip_clarification=skip_clarification
+        )
         return prompt_block
