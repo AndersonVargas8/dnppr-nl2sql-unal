@@ -77,6 +77,31 @@ WHERE tsa.tipo_subacceso = 'PAES'
 GROUP BY sa.subtipo_subacceso
 ORDER BY total_estudiantes DESC;
 ```
+
+Ejemplo 4 (Consulta de matriculados de una carrera específica con periodo corto YYYY-P y Active Value Grounding):
+Pregunta: Matriculados de ing sistemas bogota en 2024-2
+Valores encontrados en BD: id='PRE2372', programa='Ingeniería  De Sistemas Y Computación', nivel='Pregrado', sede='Sede Bogotá'
+SQL:
+```sql
+SELECT
+  COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
+FROM matricula AS m
+JOIN programa AS p ON m.programa_id = p.id
+WHERE p.id = 'PRE2372'
+  AND m.periodo LIKE '2024-2%'
+  AND m.cancelacion = 0;
+```
+
+Ejemplo 5 (Conteo de eventos de bloqueo por causal o tipo de bloqueo):
+Pregunta: ¿Cuántos eventos de bloqueo corresponden a la causal 'Reserva de cupo.'?
+SQL:
+```sql
+SELECT
+  COUNT(*) AS total_reservas_cupo
+FROM bloqueo AS b
+JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id
+WHERE tb.bloqueo = 'Reserva de cupo.';
+```
 """.strip()
 
 
@@ -157,21 +182,23 @@ class NL2SQLEngine:
             "(ej. `'PEAMA - Orinoquía'`, `'PAET - Caribe'`, `'PAES - Indígenas'`).\n"
             "9. DIFERENCIA ENTRE ESTADO DE TEXTO Y BANDERAS BINARIAS: En `historia_academica.estado` y `estado_academico.estado` "
             "(VARCHAR) usa `'Activo'`. En cambio, en `programa.activo`, `plan.activo`, `bloqueo.bloqueo_activo` y `matricula.cancelacion` "
-            "(BIT/TINYINT) usa SIEMPRE números enteros `1` o `0` (ej. `programa.activo = 1`, NUNCA `programa.activo = 'Activo'`)."
+            "(BIT/TINYINT) usa SIEMPRE números enteros `1` o `0` (ej. `programa.activo = 1`, NUNCA `programa.activo = 'Activo'`).\n"
+            "10. En la tabla `tipo_bloqueo`, la columna que contiene el texto de la causal se llama exactamente `bloqueo` "
+            "(ej. `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.'`).\n"
+            "11. Para unir `asignatura` con `uab`, la relación es `ON a.cod_uab = u.cod_uab` (usando el código de unidad `cod_uab`, NO `u.id`)."
         )
 
         prompt_parts = [
             system_rules,
             "\n### SUBESQUEMA DDL CONEXO Y RUTAS DE JOIN:\n" + ddl_context,
+            "\n" + FEW_SHOT_EXAMPLES_DNPPR,
         ]
         if probed_values_context:
-            prompt_parts.append("\n### SONDEO ACTIVO DE CATÁLOGOS (ACTIVE VALUE GROUNDING):\n" + probed_values_context)
-        prompt_parts.extend(
-            [
-                "\n" + FEW_SHOT_EXAMPLES_DNPPR,
-                f"\n### PREGUNTA DEL USUARIO:\n{question}",
-            ]
-        )
+            prompt_parts.append(
+                "\n### VALORES DE CATÁLOGO DETECTADOS PARA ESTA PREGUNTA (USAR EL `id` EXACTO DE PREGRADO DE LA SEDE SOLICITADA):\n"
+                + probed_values_context
+            )
+        prompt_parts.append(f"\n### PREGUNTA DEL USUARIO:\n{question}")
 
         if previous_attempts:
             history_lines = ["\n### HISTORIAL DE INTENTOS PREVIOS FALLIDOS (CORREGIR OBLIGATORIAMENTE):"]
@@ -241,11 +268,11 @@ class NL2SQLEngine:
             "REGLAS ESTRICTAS DE ESTILO:\n"
             "- PROHIBIDO usar encabezados o cierres de carta o correo (nunca uses 'Estimado/a', 'Atentamente', "
             "'Se le informa', '[Tu nombre]' ni saludos).\n"
-            "- Inicia directamente con el hallazgo cuantitativo principal en tercera persona presentando las cifras exactas.\n"
+            "- Reporta exactamente el valor numérico contenido dentro de los campos del JSON devuelto "
+            "(por ejemplo, si el JSON contiene `{\"total_matriculados\": 1182}`, debes reportar la cifra `1182`).\n"
             "- No menciones detalles técnicos internos de SQL (como cláusulas LIMIT o nombres de tablas internas).\n\n"
             f"Pregunta original: {question}\n"
-            f"Total de registros en el resultado (row_count): {total_row_count}\n"
-            f"Datos resultantes (muestra de hasta 20 filas):\n{rows_json}\n\n"
+            f"Datos devueltos por la base de datos (JSON):\n{rows_json}\n\n"
             "Síntesis institucional objetiva:"
         )
 

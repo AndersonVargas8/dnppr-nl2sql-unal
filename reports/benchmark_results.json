@@ -7,14 +7,14 @@
   },
   "metrics": {
     "total_queries": 10,
-    "execution_accuracy_count": 9,
-    "execution_accuracy_pct": 90.0,
-    "first_pass_ex_count": 8,
-    "first_pass_ex_pct": 80.0,
+    "execution_accuracy_count": 10,
+    "execution_accuracy_pct": 100.0,
+    "first_pass_ex_count": 9,
+    "first_pass_ex_pct": 90.0,
     "recovered_by_self_correction_count": 1,
     "recovered_by_self_correction_pct": 10.0,
-    "average_latency_ms": 9977.17,
-    "average_schema_reduction_pct": 68.8
+    "average_latency_ms": 10289.01,
+    "average_schema_reduction_pct": 76.8
   },
   "complexity_breakdown": {
     "Basica": {
@@ -24,8 +24,8 @@
     },
     "Intermedia": {
       "total": 4,
-      "correct": 3,
-      "ex_accuracy_pct": 75.0
+      "correct": 4,
+      "ex_accuracy_pct": 100.0
     },
     "Compleja": {
       "total": 3,
@@ -55,7 +55,7 @@
         "trayectoria_academica"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 11006.81,
+      "latency_ms": 13665.12,
       "error": null
     },
     {
@@ -78,7 +78,7 @@
         "plan"
       ],
       "schema_reduction_pct": 80.0,
-      "latency_ms": 6188.17,
+      "latency_ms": 8862.02,
       "error": null
     },
     {
@@ -101,7 +101,7 @@
         "historia_academica"
       ],
       "schema_reduction_pct": 80.0,
-      "latency_ms": 5500.51,
+      "latency_ms": 8639.94,
       "error": null
     },
     {
@@ -126,7 +126,7 @@
         "facultad"
       ],
       "schema_reduction_pct": 72.0,
-      "latency_ms": 9165.68,
+      "latency_ms": 12073.35,
       "error": null
     },
     {
@@ -150,7 +150,7 @@
         "tipo_subacceso"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 7881.52,
+      "latency_ms": 10857.3,
       "error": null
     },
     {
@@ -174,7 +174,7 @@
         "linea_acta"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 8783.98,
+      "latency_ms": 10893.37,
       "error": null
     },
     {
@@ -183,16 +183,22 @@
       "category": "Bloqueos y reservas de cupo",
       "question": "¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal 'Reserva de cupo.'?",
       "gold_sql": "SELECT COUNT(*) AS total_reservas_cupo FROM bloqueo AS b JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.';",
-      "predicted_sql": "",
-      "execution_match": false,
-      "attempts_count": 3,
+      "predicted_sql": "SELECT COUNT(*) AS total_reservas_cupo FROM bloqueo AS b JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.';",
+      "execution_match": true,
+      "attempts_count": 1,
       "recovered_by_self_correction": false,
       "gold_row_count": 1,
-      "predicted_row_count": 0,
-      "retrieved_tables": [],
-      "schema_reduction_pct": 0.0,
-      "latency_ms": 18003.61,
-      "error": "El motor NL2SQL agotó los 3 intentos de autocorrección. Último diagnóstico: [SCHEMA_MISMATCH] La columna 'causa' no existe en ninguna de las tablas consultadas (bloqueo). Columnas disponibles: bloqueo: [apertura, bloqueo_activo, convocatoria, created_at, fecha_bloqueo, fecha_desbloqueo, historia_academica_id, id, nueva_hist_academica, num_historia_academica, periodo_bloqueo, periodo_desbloqueo, plan_id, programa_id, tipo_bloqueo_id, tipo_desbloqueo_id, updated_at]."
+      "predicted_row_count": 1,
+      "retrieved_tables": [
+        "bloqueo",
+        "tipo_bloqueo",
+        "tipo_desbloqueo",
+        "historia_academica",
+        "matricula"
+      ],
+      "schema_reduction_pct": 80.0,
+      "latency_ms": 2847.36,
+      "error": null
     },
     {
       "id": "DNPPr-08",
@@ -215,7 +221,7 @@
         "tipo_subacceso"
       ],
       "schema_reduction_pct": 76.0,
-      "latency_ms": 9584.94,
+      "latency_ms": 12719.48,
       "error": null
     },
     {
@@ -240,7 +246,7 @@
         "facultad"
       ],
       "schema_reduction_pct": 72.0,
-      "latency_ms": 11714.8,
+      "latency_ms": 11695.89,
       "error": null
     },
     {
@@ -249,7 +255,7 @@
       "category": "Unidades Académicas Básicas y asignaturas por sede",
       "question": "¿Cuántas asignaturas están asociadas a las Unidades Académicas Básicas (uab) de cada sede, mostrando el nombre de la sede y el total de asignaturas de mayor a menor?",
       "gold_sql": "SELECT s.sede, COUNT(a.id) AS total_asignaturas FROM asignatura AS a JOIN uab AS u ON a.cod_uab = u.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC;",
-      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(DISTINCT a.id) AS total_asignaturas FROM asignatura AS a JOIN uab AS u ON a.cod_uab = u.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC LIMIT 500;",
+      "predicted_sql": "SELECT s.sede AS nombre_sede, COUNT(a.id) AS total_asignaturas FROM uab AS u JOIN asignatura AS a ON u.cod_uab = a.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC LIMIT 500;",
       "execution_match": true,
       "attempts_count": 1,
       "recovered_by_self_correction": false,
@@ -263,7 +269,7 @@
         "plan"
       ],
       "schema_reduction_pct": 80.0,
-      "latency_ms": 11941.64,
+      "latency_ms": 10636.28,
       "error": null
     }
   ]

@@ -289,7 +289,11 @@ class ASTSQLValidator:
                     hint = (
                         " Sugerencia: para filtrar vigencia activa en esta tabla use `activo = 1`."
                         if col_low == "estado" and "activo" in valid_cols
-                        else ""
+                        else (
+                            " Sugerencia: la causal de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
+                            if col_low in ("causa", "causal", "causa_bloqueo", "motivo") and real_table == "bloqueo"
+                            else ""
+                        )
                     )
                     return ValidationResult(
                         is_valid=False,
@@ -312,10 +316,15 @@ class ASTSQLValidator:
                         for t in dict.fromkeys(referenced_tables)
                     )
                     has_activo = any("activo" in self.table_columns_map[t] for t in referenced_tables)
+                    has_bloqueo = "bloqueo" in referenced_tables
                     hint = (
                         " Sugerencia: la tabla consultada no tiene columna 'estado'; para filtrar registros activos use `WHERE activo = 1`."
                         if col_low == "estado" and has_activo
-                        else ""
+                        else (
+                            " Sugerencia: la causal o motivo de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
+                            if col_low in ("causa", "causal", "causa_bloqueo", "motivo") and has_bloqueo
+                            else ""
+                        )
                     )
                     return ValidationResult(
                         is_valid=False,
@@ -350,6 +359,56 @@ class ASTSQLValidator:
                         error_message=(
                             f"La columna '{left.name}' es un indicador binario (BIT/TINYINT). "
                             f"Use `{left.name} = 1` o `{left.name} = 0` en lugar del literal de texto '{right.this}'."
+                        ),
+                        root_node=root_name,
+                    )
+
+        # 5d. Regla AST de Periodos Cortos: si se compara una columna de periodo con '=' contra 'YYYY-1' o 'YYYY-2'
+        # sin sufijo de modalidad (S, A, I), rechazar para exigir `LIKE 'YYYY-P%'`
+        period_cols = {
+            "periodo",
+            "apertura",
+            "convocatoria",
+            "periodo_bloqueo",
+            "periodo_desbloqueo",
+            "periodo_egreso",
+            "periodo_grado",
+            "periodo_estado_final",
+        }
+        for eq_node in root_expr.find_all(exp.EQ):
+            left, right = eq_node.left, eq_node.right
+            if isinstance(left, exp.Column) and isinstance(right, exp.Literal) and right.is_string:
+                col_low_name = left.name.lower()
+                lit_val = str(right.this).strip()
+                if col_low_name in period_cols and re.match(r"^20\d{2}-[12]$", lit_val):
+                    return ValidationResult(
+                        is_valid=False,
+                        sanitized_sql=None,
+                        error_type="SCHEMA_MISMATCH",
+                        error_message=(
+                            f"El periodo '{lit_val}' en `{left.name} = '{lit_val}'` no tiene sufijo de modalidad (S/I/A). "
+                            f"En MariaDB debe usar obligatoriamente `{left.sql(dialect='mysql')} LIKE '{lit_val}%'`."
+                        ),
+                        root_node=root_name,
+                    )
+
+        # 5e. Regla AST de Filtrado por ID de Programa: evitar filtrar por `programa.programa = '...'` o `LIKE`
+        for pred_node in list(root_expr.find_all(exp.EQ)) + list(root_expr.find_all(exp.Like)):
+            left, right = pred_node.left, pred_node.right
+            if isinstance(left, exp.Column) and isinstance(right, exp.Literal) and right.is_string:
+                col_low_name = left.name.lower()
+                tbl_q = left.table.lower() if left.table else ""
+                real_t = alias_to_table.get(tbl_q, "")
+                if col_low_name == "programa" and (real_t == "programa" or "programa" in referenced_tables):
+                    return ValidationResult(
+                        is_valid=False,
+                        sanitized_sql=None,
+                        error_type="SCHEMA_MISMATCH",
+                        error_message=(
+                            "No filtre por el nombre textual en la columna `programa` (`p.programa = '...'` o `LIKE`), "
+                            "ya que los nombres oficiales contienen espacios múltiples. "
+                            "Use obligatoriamente el identificador exacto `p.id = '...'` o `programa_id = '...'` "
+                            "indicado en la sección VALORES REALES ENCONTRADOS EN LA BASE DE DATOS."
                         ),
                         root_node=root_name,
                     )
