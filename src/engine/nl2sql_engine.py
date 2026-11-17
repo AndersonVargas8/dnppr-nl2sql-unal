@@ -18,6 +18,7 @@ from src.core.config import settings
 from src.engine.db_executor import MariaDBReadOnlyExecutor
 from src.engine.sql_validator import ASTSQLValidator
 from src.rag.schema_linker import GraphSchemaLinker
+from src.rag.value_prober import DatabaseValueProber
 from src.schemas.query import AttemptTrace, QueryRequest, QueryResponse
 
 
@@ -94,6 +95,7 @@ class NL2SQLEngine:
         schema_linker: Optional[GraphSchemaLinker] = None,
         sql_validator: Optional[ASTSQLValidator] = None,
         db_executor: Optional[MariaDBReadOnlyExecutor] = None,
+        value_prober: Optional[DatabaseValueProber] = None,
         ollama_base_url: str = settings.OLLAMA_BASE_URL,
         sql_model: str = settings.SLM_SQL_MODEL,
         synthesis_model: str = settings.SLM_SYNTHESIS_MODEL,
@@ -103,6 +105,7 @@ class NL2SQLEngine:
         self.schema_linker = schema_linker or GraphSchemaLinker()
         self.sql_validator = sql_validator or ASTSQLValidator()
         self.db_executor = db_executor or MariaDBReadOnlyExecutor()
+        self.value_prober = value_prober or DatabaseValueProber(db_executor=self.db_executor)
         self.ollama_base_url = ollama_base_url.rstrip("/")
         self.sql_model = sql_model
         self.synthesis_model = synthesis_model
@@ -113,6 +116,7 @@ class NL2SQLEngine:
         self,
         question: str,
         ddl_context: str,
+        probed_values_context: str = "",
         previous_attempts: Optional[List[AttemptTrace]] = None,
     ) -> str:
         """Construye el prompt estructurado en español para `qwen2.5-coder:7b`."""
@@ -133,28 +137,41 @@ class NL2SQLEngine:
             "`'Admitido'`, `'Aplazado'` y NUNCA usar sinónimos inventados como `'Abierto'` o `'Vigente'`; en `sede.sede` "
             "usar `'Sede Bogotá'`, `'Sede Medellín'`, `'Sede Manizales'`, `'Sede Palmira'`, `'Sede Orinoquía'`, `'Sede Amazonía'`, "
             "`'Sede Caribe'`, `'Sede Tumaco'`, `'Sede De La Paz'`).\n"
-            "4. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
-            "5. Para unir `historia_academica`, `matricula`, `admision`, `bloqueo` o `egreso` con `facultad` "
+            "4. REGLA DE PERIODOS (`LIKE`): En esta base de datos los periodos académicos tienen sufijos de modalidad "
+            "(`2024-2S`, `2024-2I`, `2024-2A`). Siempre que el usuario mencione un periodo corto `YYYY-1` o `YYYY-2` "
+            "sin letra final (ej. `2024-2`), usa SIEMPRE `columna LIKE 'YYYY-P%'` (ej. `m.periodo LIKE '2024-2%'`) y "
+            "NUNCA uses igualdad exacta `= '2024-2'`. Si el usuario sí especifica la letra final (ej. `2025-1S`), usa `= '2025-1S'`.\n"
+            "5. REGLA DE USO DE IDs DE CATÁLOGO: Cuando la sección `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
+            "liste coincidencias para una carrera/programa específico, facultad, uab o asignatura mencionada en la pregunta, "
+            "filtra EXCLUSIVAMENTE usando su `id` exacto (`p.id = '...'` o `m.programa_id = '...'`) verificando que "
+            "corresponda a la `sede` solicitada. Si el usuario no especifica posgrado/maestría/doctorado/especialización, "
+            "selecciona el `id` correspondiente a `nivel = 'Pregrado'`.\n"
+            "6. Para contar estudiantes únicos en `matricula`, usa `COUNT(DISTINCT historia_academica_id)`.\n"
+            "7. Para unir `historia_academica`, `matricula`, `admision`, `bloqueo` o `egreso` con `facultad` "
             "o con `sede`, SIEMPRE usa la ruta jerárquica curricular directa: "
             "`tabla.programa_id = programa.id` -> `programa.facultad_id = facultad.id` -> `facultad.sede_id = sede.id`. "
             "NUNCA unas `sede` usando `historia_academica.spn_id`.\n"
-            "6. Para filtrar las macro-categorías `'PAES'`, `'PEAMA'` o `'PAET'`, usa SIEMPRE igualdad exacta "
+            "8. Para filtrar las macro-categorías `'PAES'`, `'PEAMA'` o `'PAET'`, usa SIEMPRE igualdad exacta "
             "`tsa.tipo_subacceso = 'PAES'` (o `= 'PEAMA'`, `= 'PAET'`). Está PROHIBIDO usar `LIKE 'PAET-%'` sobre `tipo_subacceso`. "
             "Para filtrar una sede o población específica dentro de ellas, usa `subacceso.subtipo_subacceso` "
             "(ej. `'PEAMA - Orinoquía'`, `'PAET - Caribe'`, `'PAES - Indígenas'`).\n"
-            "7. DIFERENCIA ENTRE ESTADO DE TEXTO Y BANDERAS BINARIAS: En `historia_academica.estado` y `estado_academico.estado` "
+            "9. DIFERENCIA ENTRE ESTADO DE TEXTO Y BANDERAS BINARIAS: En `historia_academica.estado` y `estado_academico.estado` "
             "(VARCHAR) usa `'Activo'`. En cambio, en `programa.activo`, `plan.activo`, `bloqueo.bloqueo_activo` y `matricula.cancelacion` "
-            "(BIT/TINYINT) usa SIEMPRE números enteros `1` o `0` (ej. `programa.activo = 1`, NUNCA `programa.activo = 'Activo'`).\n"
-            "8. En la tabla `tipo_bloqueo`, la columna que contiene el texto de la causal se llama exactamente `bloqueo` "
-            "(ej. ` JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = 'Reserva de cupo.'`)."
+            "(BIT/TINYINT) usa SIEMPRE números enteros `1` o `0` (ej. `programa.activo = 1`, NUNCA `programa.activo = 'Activo'`)."
         )
 
         prompt_parts = [
             system_rules,
             "\n### SUBESQUEMA DDL CONEXO Y RUTAS DE JOIN:\n" + ddl_context,
-            "\n" + FEW_SHOT_EXAMPLES_DNPPR,
-            f"\n### PREGUNTA DEL USUARIO:\n{question}",
         ]
+        if probed_values_context:
+            prompt_parts.append("\n### SONDEO ACTIVO DE CATÁLOGOS (ACTIVE VALUE GROUNDING):\n" + probed_values_context)
+        prompt_parts.extend(
+            [
+                "\n" + FEW_SHOT_EXAMPLES_DNPPR,
+                f"\n### PREGUNTA DEL USUARIO:\n{question}",
+            ]
+        )
 
         if previous_attempts:
             history_lines = ["\n### HISTORIAL DE INTENTOS PREVIOS FALLIDOS (CORREGIR OBLIGATORIAMENTE):"]
@@ -208,23 +225,26 @@ class NL2SQLEngine:
         Paso 3 (Síntesis en Prosa Administrativa con `llama3.2:3b`, `temperature=0.2`):
         Genera una respuesta ejecutiva breve, clara y fiel a los datos recuperados (máximo 20 filas).
         """
+        if total_row_count == 0 or not rows:
+            return "No se encontraron registros para los criterios consultados."
+
         sample_rows = rows[:20]
         rows_json = json.dumps(sample_rows, ensure_ascii=False, indent=2)
 
         prompt = (
             "Eres el sistema de informes estadísticos de la Dirección Nacional de Programas Curriculares "
             "de Pregrado (DNPPr) de la Universidad Nacional de Colombia.\n"
-            "Redacta un resumen técnico en tercera persona institucional, objetiva e impersonal "
-            "que presente de forma clara y directa las cifras de la tabla resultante.\n"
+            "Redacta en tercera persona institucional objetiva. NUNCA menciones palabras como 'especialidad', "
+            "'maestría', 'doctorado' o 'pregrado' a menos que aparezcan textualmente en las columnas devueltas "
+            "o en la pregunta original del usuario. Si `row_count == 0`, indica únicamente que no se encontraron "
+            "registros para los criterios consultados.\n"
             "REGLAS ESTRICTAS DE ESTILO:\n"
             "- PROHIBIDO usar encabezados o cierres de carta o correo (nunca uses 'Estimado/a', 'Atentamente', "
             "'Se le informa', '[Tu nombre]' ni saludos).\n"
-            "- Inicia directamente con el hallazgo cuantitativo principal en tercera persona (ej. 'Según los registros "
-            "académicos consultados, se registran...').\n"
-            "- Presenta todos los valores numéricos exactos de la muestra sin inventar ni extrapolar cifras.\n"
-            "- No menciones detalles técnicos internos como cláusulas LIMIT de SQL.\n\n"
+            "- Inicia directamente con el hallazgo cuantitativo principal en tercera persona presentando las cifras exactas.\n"
+            "- No menciones detalles técnicos internos de SQL (como cláusulas LIMIT o nombres de tablas internas).\n\n"
             f"Pregunta original: {question}\n"
-            f"Total de registros en el resultado: {total_row_count}\n"
+            f"Total de registros en el resultado (row_count): {total_row_count}\n"
             f"Datos resultantes (muestra de hasta 20 filas):\n{rows_json}\n\n"
             "Síntesis institucional objetiva:"
         )
@@ -254,9 +274,10 @@ class NL2SQLEngine:
         ddl_context = retrieved_schema.ddl_context
         retrieved_tables = retrieved_schema.tables
 
+        # Paso 1b: Sondeo Activo de Catálogos (Active Value Grounding con Fuzzy Matching)
+        probed_values_context = self.value_prober.probe_entities(question, retrieved_tables)
+
         attempts_trace: List[AttemptTrace] = []
-        previous_sql: Optional[str] = None
-        error_feedback: Optional[str] = None
         final_sql: str = ""
         final_columns: List[str] = []
         final_rows: List[Dict[str, Any]] = []
@@ -267,6 +288,7 @@ class NL2SQLEngine:
             prompt = self._build_sql_generation_prompt(
                 question=question,
                 ddl_context=ddl_context,
+                probed_values_context=probed_values_context,
                 previous_attempts=attempts_trace if attempts_trace else None,
             )
             raw_llm_output = self._call_ollama_generate(
