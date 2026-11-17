@@ -3,257 +3,1345 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DNPPr Text-to-SQL | Universidad Nacional de Colombia</title>
+  <title>Sistema Inteligente de Consulta Académica — DNPPr (UNAL)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --unal-green: #5b8c2a;
-      --unal-dark: #1f2937;
-      --unal-accent: #2c5234;
-      --bg-page: #f4f6f8;
-      --card-bg: #ffffff;
-      --border-color: #d1d5db;
-      --text-muted: #6b7280;
+      --primary-dark: #1B4332;
+      --primary-green: #2D6A4F;
+      --primary-light: #40916C;
+      --accent-gold: #B68D40;
+      --accent-gold-light: #FBF6EC;
+      --accent-gold-border: #E8D3A2;
+      --bg-slate: #F8FAFC;
+      --card-bg: #FFFFFF;
+      --border-subtle: #E2E8F0;
+      --text-main: #0F172A;
+      --text-muted: #64748B;
+      --success-green: #10B981;
+      --warning-amber: #F59E0B;
+      --error-red: #EF4444;
+      --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+      --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
     }
+
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background-color: var(--bg-page);
-      color: var(--unal-dark);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-slate);
+      color: var(--text-main);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
+
+    /* Header */
     header {
-      background: linear-gradient(135deg, var(--unal-accent), var(--unal-green));
-      color: #ffffff;
-      padding: 1.25rem 2rem;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+      background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-green) 100%);
+      color: #FFFFFF;
+      padding: 1.1rem 2rem;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+      position: sticky;
+      top: 0;
+      z-index: 50;
     }
-    header h1 {
-      margin: 0;
-      font-size: 1.35rem;
-      font-weight: 700;
-    }
-    header p {
-      margin: 0.25rem 0 0;
-      font-size: 0.9rem;
-      opacity: 0.92;
-    }
-    main {
-      max-width: 1120px;
-      margin: 1.5rem auto;
-      padding: 0 1.25rem 3rem;
-    }
-    .card {
-      background: var(--card-bg);
-      border-radius: 10px;
-      padding: 1.5rem;
-      margin-bottom: 1.25rem;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
-      border: 1px solid #e5e7eb;
-    }
-    .query-box textarea {
-      width: 100%;
-      min-height: 85px;
-      padding: 0.85rem;
-      font-size: 1rem;
-      border: 1px solid var(--border-color);
-      border-radius: 8px;
-      resize: vertical;
-      font-family: inherit;
-    }
-    .controls {
+    .header-container {
+      max-width: 1240px;
+      margin: 0 auto;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-top: 0.85rem;
       flex-wrap: wrap;
-      gap: 0.75rem;
+      gap: 1rem;
     }
-    .presets {
+    .header-title-area {
       display: flex;
-      gap: 0.5rem;
+      flex-direction: column;
+    }
+    .brand-title {
+      font-size: 1.28rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .brand-title .brand-shield {
+      background: var(--accent-gold);
+      color: var(--primary-dark);
+      font-size: 0.75rem;
+      font-weight: 800;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .brand-subtitle {
+      font-size: 0.84rem;
+      color: #E2E8F0;
+      opacity: 0.9;
+      margin-top: 0.2rem;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
+
+    /* Health Indicator */
+    .health-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 0.35rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .health-badge:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--success-green);
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: pulse-ring 2s infinite;
+    }
+    .pulse-dot.degraded {
+      background-color: var(--warning-amber);
+      box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+    }
+    .pulse-dot.down {
+      background-color: var(--error-red);
+      box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+      animation: none;
+    }
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* Role Segmented Control */
+    .role-segmented {
+      display: inline-flex;
+      background: rgba(0, 0, 0, 0.24);
+      padding: 0.2rem;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .role-btn {
+      background: transparent;
+      border: none;
+      color: #E2E8F0;
+      padding: 0.35rem 0.85rem;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .role-btn.active {
+      background: #FFFFFF;
+      color: var(--primary-dark);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Main Container */
+    main {
+      max-width: 1240px;
+      margin: 1.75rem auto;
+      padding: 0 1.5rem 4rem;
+    }
+
+    /* Card */
+    .card {
+      background: var(--card-bg);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-md);
+      transition: box-shadow 0.2s ease;
+    }
+
+    /* Query Box */
+    .query-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.6rem;
+    }
+    .query-header label {
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: var(--text-main);
+    }
+    .kbd-shortcut {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      background: #F1F5F9;
+      border: 1px solid var(--border-subtle);
+      padding: 0.2rem 0.45rem;
+      border-radius: 4px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .query-textarea {
+      width: 100%;
+      min-height: 95px;
+      padding: 0.85rem 1rem;
+      font-size: 1rem;
+      font-family: inherit;
+      color: var(--text-main);
+      background: #FFFFFF;
+      border: 1.5px solid var(--border-subtle);
+      border-radius: 8px;
+      resize: vertical;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      outline: none;
+    }
+    .query-textarea:focus {
+      border-color: var(--primary-green);
+      box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.15);
+    }
+
+    /* Presets Section */
+    .presets-container {
+      margin-top: 1rem;
+    }
+    .preset-group-title {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      font-weight: 700;
+      margin: 0.6rem 0 0.35rem;
+    }
+    .preset-chips {
+      display: flex;
       flex-wrap: wrap;
+      gap: 0.45rem;
     }
     .chip {
-      background: #eef5e8;
-      color: var(--unal-accent);
-      border: 1px solid #c6ddb4;
-      border-radius: 999px;
-      padding: 0.35rem 0.75rem;
-      font-size: 0.8rem;
+      background: #F8FAFC;
+      color: var(--primary-green);
+      border: 1px solid #CBD5E1;
+      border-radius: 6px;
+      padding: 0.35rem 0.7rem;
+      font-size: 0.79rem;
+      font-weight: 500;
       cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
     }
-    .chip:hover { background: #dfeed2; }
-    button.primary {
-      background-color: var(--unal-accent);
-      color: #ffffff;
+    .chip:hover {
+      background: #E8F5E9;
+      border-color: var(--primary-light);
+      color: var(--primary-dark);
+    }
+
+    /* Controls Bar */
+    .query-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+      gap: 0.85rem;
+    }
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.86rem;
+      color: var(--text-main);
+      cursor: pointer;
+      user-select: none;
+    }
+    .btn-submit {
+      background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-green) 100%);
+      color: #FFFFFF;
       border: none;
       border-radius: 8px;
-      padding: 0.65rem 1.4rem;
+      padding: 0.7rem 1.6rem;
       font-size: 0.95rem;
       font-weight: 600;
       cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 2px 4px rgba(27, 67, 50, 0.2);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
     }
-    button.primary:disabled {
-      opacity: 0.6;
-      cursor: wait;
+    .btn-submit:hover:not(:disabled) {
+      filter: brightness(1.1);
+      box-shadow: 0 4px 8px rgba(27, 67, 50, 0.3);
     }
-    .meta-badges {
+    .btn-submit:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    /* Loading Indicator */
+    .loading-card {
+      background: #FFFFFF;
+      border: 1.5px dashed var(--primary-light);
+      border-radius: 12px;
+      padding: 2rem;
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+    .spinner {
+      width: 42px;
+      height: 42px;
+      border: 4px solid #E2E8F0;
+      border-top: 4px solid var(--primary-green);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+      margin: 0 auto 1rem;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .loading-phase-text {
+      font-weight: 600;
+      font-size: 1rem;
+      color: var(--primary-dark);
+      margin: 0;
+      min-height: 1.5rem;
+      transition: opacity 0.2s ease;
+    }
+    .loading-subtext {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-top: 0.4rem;
+    }
+
+    /* Clarification Card */
+    .clarification-card {
+      background: var(--accent-gold-light);
+      border: 1.5px solid var(--accent-gold-border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .clarification-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      color: #8C6B1B;
+      font-weight: 700;
+      font-size: 1.05rem;
+      margin-bottom: 0.6rem;
+    }
+    .clarification-message {
+      font-size: 0.92rem;
+      color: #4A3B18;
+      margin-bottom: 1rem;
+    }
+    .clarification-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
+    .clarification-btn {
+      background: #FFFFFF;
+      border: 1.5px solid var(--accent-gold);
+      color: #694F12;
+      padding: 0.6rem 1rem;
+      border-radius: 8px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.2rem;
+      text-align: left;
+    }
+    .clarification-btn:hover {
+      background: var(--accent-gold);
+      color: #FFFFFF;
+      box-shadow: var(--shadow-sm);
+    }
+    .clarification-btn-sub {
+      font-size: 0.72rem;
+      opacity: 0.85;
+      font-weight: 400;
+    }
+
+    /* Results Header Badges */
+    .result-badges {
       display: flex;
       gap: 0.6rem;
       flex-wrap: wrap;
-      margin-bottom: 1rem;
+      margin-bottom: 1.25rem;
     }
-    .badge {
-      background: #f3f4f6;
-      border: 1px solid #e5e7eb;
-      padding: 0.25rem 0.65rem;
-      border-radius: 6px;
+    .badge-pill {
+      background: #F1F5F9;
+      border: 1px solid var(--border-subtle);
+      border-radius: 9999px;
+      padding: 0.25rem 0.75rem;
       font-size: 0.8rem;
-      color: #374151;
+      color: #334155;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
     }
-    pre.sql-block {
-      background: #111827;
-      color: #a7f3d0;
-      padding: 1rem;
-      border-radius: 8px;
+    .badge-pill strong {
+      color: var(--primary-dark);
+    }
+    .badge-pill.success {
+      background: #ECFDF5;
+      border-color: #A7F3D0;
+      color: #065F46;
+    }
+
+    /* Section Headers */
+    .section-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--primary-dark);
+      margin: 0 0 0.85rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Executive Synthesis Card */
+    .synthesis-box {
+      background: #F8FAF7;
+      border-left: 4.5px solid var(--primary-green);
+      border-radius: 0 8px 8px 0;
+      padding: 1.15rem 1.4rem;
+      font-size: 0.95rem;
+      line-height: 1.65;
+      color: #1E293B;
+      white-space: pre-line;
+    }
+
+    /* Data Table Card */
+    .table-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.85rem;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .table-search {
+      padding: 0.45rem 0.85rem;
+      font-size: 0.85rem;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      width: 260px;
+      outline: none;
+    }
+    .table-search:focus {
+      border-color: var(--primary-green);
+    }
+    .btn-export {
+      background: #FFFFFF;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-main);
+      padding: 0.45rem 0.9rem;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: all 0.15s ease;
+    }
+    .btn-export:hover {
+      background: #F8FAFC;
+      border-color: #CBD5E1;
+      color: var(--primary-dark);
+    }
+    .table-responsive {
       overflow-x: auto;
-      font-size: 0.88rem;
-      line-height: 1.45;
-    }
-    .table-wrapper {
-      overflow-x: auto;
-      max-height: 420px;
-      border: 1px solid #e5e7eb;
+      max-height: 440px;
+      border: 1px solid var(--border-subtle);
       border-radius: 8px;
     }
-    table {
+    table.data-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.88rem;
-    }
-    th, td {
-      padding: 0.6rem 0.85rem;
-      border-bottom: 1px solid #e5e7eb;
+      font-size: 0.86rem;
       text-align: left;
     }
-    th {
-      background: #f9fafb;
+    table.data-table th {
+      background: #F8FAFC;
+      color: #475569;
       font-weight: 600;
+      padding: 0.65rem 0.95rem;
+      border-bottom: 2px solid var(--border-subtle);
       position: sticky;
       top: 0;
+      z-index: 10;
     }
-    .synthesis-text {
-      line-height: 1.6;
-      white-space: pre-line;
-      background: #f8faf7;
-      border-left: 4px solid var(--unal-green);
-      padding: 1rem 1.25rem;
+    table.data-table td {
+      padding: 0.65rem 0.95rem;
+      border-bottom: 1px solid #F1F5F9;
+      color: #1E293B;
+    }
+    table.data-table tr:hover td {
+      background: #F8FAFC;
+    }
+
+    /* SQL Block */
+    .sql-container {
+      position: relative;
+    }
+    pre.sql-code {
+      background: #0F172A;
+      color: #A7F3D0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      padding: 1.15rem 1.25rem;
+      border-radius: 8px;
+      overflow-x: auto;
+      line-height: 1.5;
+      margin: 0;
+    }
+    .btn-copy-sql {
+      position: absolute;
+      top: 0.75rem;
+      right: 0.75rem;
+      background: rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #FFFFFF;
+      padding: 0.3rem 0.65rem;
+      border-radius: 5px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn-copy-sql:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    /* Observability & Technical Audit Panel (Tabs) */
+    .audit-panel {
+      border: 1.5px solid #CBD5E1;
+      background: #FFFFFF;
+    }
+    .audit-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border-subtle);
+      gap: 0.5rem;
+      overflow-x: auto;
+      margin-bottom: 1.25rem;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2.5px solid transparent;
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.85rem;
+      padding: 0.6rem 0.9rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .tab-btn:hover {
+      color: var(--primary-green);
+    }
+    .tab-btn.active {
+      color: var(--primary-dark);
+      border-bottom-color: var(--primary-green);
+    }
+    .tab-content {
+      display: none;
+    }
+    .tab-content.active {
+      display: block;
+    }
+
+    /* Audit Phase Components */
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .metric-card {
+      background: #F8FAFC;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+    }
+    .metric-card-label {
+      font-size: 0.74rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .metric-card-val {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--primary-dark);
+      margin-top: 0.2rem;
+    }
+    .metric-card-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 0.15rem;
+    }
+
+    .audit-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .audit-list li {
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid #F1F5F9;
+      font-size: 0.84rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .audit-list li:last-child { border-bottom: none; }
+
+    /* Timeline */
+    .timeline {
+      position: relative;
+      padding-left: 1.5rem;
+      margin-top: 0.75rem;
+    }
+    .timeline::before {
+      content: '';
+      position: absolute;
+      left: 6px;
+      top: 5px;
+      bottom: 5px;
+      width: 2px;
+      background: #E2E8F0;
+    }
+    .timeline-item {
+      position: relative;
+      margin-bottom: 1rem;
+    }
+    .timeline-dot {
+      position: absolute;
+      left: -1.5rem;
+      top: 3px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--primary-green);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 0 1px #CBD5E1;
+    }
+    .timeline-dot.error {
+      background: var(--error-red);
+    }
+    .timeline-body {
+      background: #F8FAFC;
+      border: 1px solid var(--border-subtle);
       border-radius: 6px;
+      padding: 0.75rem 1rem;
+      font-size: 0.84rem;
     }
-    .hidden { display: none; }
+
+    /* Latency Bars */
+    .latency-bar-container {
+      margin-bottom: 0.85rem;
+    }
+    .latency-bar-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-weight: 500;
+      margin-bottom: 0.25rem;
+    }
+    .latency-bar-bg {
+      background: #E2E8F0;
+      border-radius: 9999px;
+      height: 8px;
+      overflow: hidden;
+    }
+    .latency-bar-fill {
+      background: var(--primary-green);
+      height: 100%;
+      border-radius: 9999px;
+      transition: width 0.4s ease;
+    }
+
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
+
+  <!-- Header -->
   <header>
-    <h1>Sistema de Consultas en Lenguaje Natural (Text-to-SQL) — DNPPr</h1>
-    <p>Dirección Nacional de Programas Curriculares de Pregrado · Universidad Nacional de Colombia</p>
+    <div class="header-container">
+      <div class="header-title-area">
+        <h1 class="brand-title">
+          <span class="brand-shield">UNAL</span>
+          Sistema Inteligente de Consulta Académica — DNPPr
+        </h1>
+        <div class="brand-subtitle">
+          Dirección Nacional de Programas Curriculares de Pregrado · Universidad Nacional de Colombia
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- Live Health Badge -->
+        <div class="health-badge" id="healthBadge" onclick="checkHealth(true)" title="Estado de subsistemas locales (MariaDB, ChromaDB, Ollama)">
+          <div class="pulse-dot" id="healthDot"></div>
+          <span id="healthText">Verificando...</span>
+        </div>
+
+        <!-- Role Segmented Control -->
+        <div class="role-segmented">
+          <button id="roleDirectivoBtn" class="role-btn" onclick="setRole('directivo')">
+            👔 Directivo
+          </button>
+          <button id="roleAuditorBtn" class="role-btn active" onclick="setRole('auditor')">
+            🔍 Auditor
+          </button>
+        </div>
+      </div>
+    </div>
   </header>
 
   <main>
-    <section class="card query-box">
-      <label for="questionInput"><strong>Formula tu consulta académica o curricular:</strong></label>
-      <textarea id="questionInput" placeholder="Ej. ¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?"></textarea>
-      <div class="controls">
-        <div class="presets">
-          <span class="chip" onclick="setPreset('¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?')">Matriculados por sede (2025-1S)</span>
-          <span class="chip" onclick="setPreset('¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?')">Promedio PAPA PEAMA Orinoquía</span>
-          <span class="chip" onclick="setPreset('¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?')">Estudiantes activos PAES</span>
+    <!-- Query Box Card -->
+    <section class="card">
+      <div class="query-header">
+        <label for="questionInput">Formula tu consulta curricular o institucional en lenguaje natural:</label>
+        <span class="kbd-shortcut">Ctrl + Enter para enviar</span>
+      </div>
+      <textarea
+        id="questionInput"
+        class="query-textarea"
+        placeholder="Ej. ¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?"
+      ></textarea>
+
+      <!-- Presets categorized -->
+      <div class="presets-container">
+        <div class="preset-group-title">Consultas Rápidas por Área Temática</div>
+        <div class="preset-chips">
+          <span class="chip" onclick="applyPreset('¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?')">
+            📊 Matriculados por Sede (2025-1S)
+          </span>
+          <span class="chip" onclick="applyPreset('egresados en el periodo 2024-ii por sede y facultad')">
+            🎓 Egresados 2024-2S por Facultad
+          </span>
+          <span class="chip" onclick="applyPreset('¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?')">
+            🌱 Estudiantes Activos PAES
+          </span>
+          <span class="chip" onclick="applyPreset('¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?')">
+            📈 Promedio PAPA PEAMA Orinoquía
+          </span>
+          <span class="chip" onclick="applyPreset('¿Cuántos programas curriculares activos hay por cada nivel académico (columna nivel), ordenados de mayor a menor?')">
+            🏛️ Programas por Nivel Curricular
+          </span>
+          <span class="chip" onclick="applyPreset('¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal \'Reserva de cupo.\'?')">
+            🔒 Causal Reserva de Cupo
+          </span>
+          <span class="chip" onclick="applyPreset('cuántos matriculados hay en estadística')">
+            ⚡ Desambiguación Estadística
+          </span>
         </div>
-        <div>
-          <label style="font-size: 0.88rem; margin-right: 0.75rem;">
-            <input type="checkbox" id="synthCheck" checked /> Sintetizar respuesta (Llama-3.2:3B)
-          </label>
-          <button id="submitBtn" class="primary" onclick="submitQuery()">Consultar</button>
-        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="query-controls">
+        <label class="toggle-label">
+          <input type="checkbox" id="synthCheck" checked />
+          <span>Generar síntesis narrativa institucional (Llama-3.2:3B)</span>
+        </label>
+        <button id="submitBtn" class="btn-submit" onclick="submitQuery()">
+          <span id="submitBtnIcon">🚀</span>
+          <span id="submitBtnLabel">Ejecutar Consulta</span>
+        </button>
       </div>
     </section>
 
+    <!-- Loading State Card -->
+    <section id="loadingCard" class="loading-card hidden">
+      <div class="spinner"></div>
+      <p id="loadingPhaseText" class="loading-phase-text">Iniciando orquestación Text-to-SQL...</p>
+      <div class="loading-subtext">Procesando sobre modelos SLM locales sin salida externa de datos</div>
+    </section>
+
+    <!-- Clarification Card (Human-in-the-Loop) -->
+    <section id="clarificationCard" class="clarification-card hidden">
+      <div class="clarification-header">
+        <span>⚠️</span>
+        <span>Ambigüedad Académica Detectada</span>
+      </div>
+      <div id="clarificationMsg" class="clarification-message"></div>
+      <div id="clarificationOptions" class="clarification-options"></div>
+    </section>
+
+    <!-- Results Section -->
     <section id="resultsSection" class="hidden">
-      <div class="card">
-        <div class="meta-badges" id="metaBadges"></div>
-        <h3>Síntesis Ejecutiva Institucional</h3>
-        <div id="synthesisOutput" class="synthesis-text"></div>
+      <!-- Result Badges -->
+      <div class="result-badges" id="resultBadges"></div>
+
+      <!-- Executive Synthesis -->
+      <div class="card" id="synthesisCard">
+        <h3 class="section-title">Síntesis Ejecutiva Institucional</h3>
+        <div id="synthesisOutput" class="synthesis-box"></div>
       </div>
 
+      <!-- Data Table -->
       <div class="card">
-        <h3>Datos Recuperados (<span id="rowCountLabel">0</span> filas)</h3>
-        <div class="table-wrapper" id="tableContainer"></div>
+        <div class="table-toolbar">
+          <h3 class="section-title" style="margin: 0;">
+            Datos Recuperados (<span id="rowCountLabel">0</span> filas)
+          </h3>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <input
+              type="text"
+              id="tableFilterInput"
+              class="table-search"
+              placeholder="Filtrar filas en tiempo real..."
+              oninput="filterTableRows()"
+            />
+            <button class="btn-export" onclick="exportTableToCSV()">
+              📥 Exportar CSV
+            </button>
+          </div>
+        </div>
+        <div class="table-responsive" id="tableContainer"></div>
       </div>
 
-      <div class="card">
-        <h3>Sentencia SQL Auditada (SQLGlot AST + Solo Lectura)</h3>
-        <pre id="sqlOutput" class="sql-block"></pre>
+      <!-- SQL Query (Audited) -->
+      <div class="card" id="sqlCard">
+        <div class="section-title">
+          <span>Sentencia SQL Auditada (MariaDB Read-Only)</span>
+        </div>
+        <div class="sql-container">
+          <button class="btn-copy-sql" id="copySqlBtn" onclick="copySQLToClipboard()">Copiar SQL</button>
+          <pre id="sqlOutput" class="sql-code"></pre>
+        </div>
+      </div>
+
+      <!-- Observability & Technical Audit Panel (Auditor Role Exclusive) -->
+      <div class="card audit-panel" id="auditPanel">
+        <div class="section-title">
+          <span>🔍 Panel de Observabilidad y Auditoría Técnica del Pipeline</span>
+          <span style="font-size: 0.78rem; font-weight: 500; color: var(--text-muted);">Auditor / Analista</span>
+        </div>
+
+        <!-- Audit Tabs -->
+        <div class="audit-tabs">
+          <button class="tab-btn active" onclick="switchAuditTab('tab-schema')">1. Schema-Linking</button>
+          <button class="tab-btn" onclick="switchAuditTab('tab-grounding')">2. Value Grounding</button>
+          <button class="tab-btn" onclick="switchAuditTab('tab-ast')">3. Auditoría AST</button>
+          <button class="tab-btn" onclick="switchAuditTab('tab-timeline')">4. Auto-Corrección</button>
+          <button class="tab-btn" onclick="switchAuditTab('tab-perf')">5. Desglose Latencia</button>
+        </div>
+
+        <!-- Tab 1: Schema-Linking -->
+        <div id="tab-schema" class="tab-content active">
+          <div class="metric-grid">
+            <div class="metric-card">
+              <div class="metric-card-label">Reducción de Esquema</div>
+              <div class="metric-card-val" id="schemaReducPct">0%</div>
+              <div class="metric-card-sub" id="schemaTableCounts">0 de 25 tablas</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-card-label">Tablas Puente (NetworkX)</div>
+              <div class="metric-card-val" id="bridgeCount">0</div>
+              <div class="metric-card-sub">Inyectadas para conexidad</div>
+            </div>
+          </div>
+          <p style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.4rem;">Puntajes Vectoriales ChromaDB (BGE-M3):</p>
+          <ul class="audit-list" id="vectorCandidatesList"></ul>
+          <p style="font-size: 0.85rem; font-weight: 600; margin: 1rem 0 0.4rem;">Subgrafo Final Serializado al SLM:</p>
+          <div id="finalSubgraphList" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
+        </div>
+
+        <!-- Tab 2: Value Grounding -->
+        <div id="tab-grounding" class="tab-content">
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0;">
+            Resolución determinista de identidades y abreviaturas universitarias contra MariaDB:
+          </p>
+          <ul class="audit-list" id="valueGroundingList"></ul>
+        </div>
+
+        <!-- Tab 3: AST Security Audit -->
+        <div id="tab-ast" class="tab-content">
+          <div class="metric-grid">
+            <div class="metric-card">
+              <div class="metric-card-label">Nodo Raíz AST</div>
+              <div class="metric-card-val" id="astRootNode">Select</div>
+              <div class="metric-card-sub">SQLGlot MariaDB</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-card-label">Anti-PII Enforcement</div>
+              <div class="metric-card-val" style="color: var(--success-green);">Aprobado</div>
+              <div class="metric-card-sub">Sin nombres ni identificaciones</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-card-label">Cláusula Límite</div>
+              <div class="metric-card-val" style="color: var(--success-green);">Activa</div>
+              <div class="metric-card-sub">Protección contra DoS</div>
+            </div>
+          </div>
+          <div style="font-size: 0.85rem; margin-top: 0.75rem;">
+            <p style="margin: 0.25rem 0;"><strong>Tablas validadas por el AST:</strong> <span id="astTablesVal" class="kbd-shortcut"></span></p>
+            <p style="margin: 0.25rem 0;"><strong>Columnas inspeccionadas:</strong> <span id="astColsVal" class="kbd-shortcut" style="word-break: break-all;"></span></p>
+          </div>
+        </div>
+
+        <!-- Tab 4: Self-Correction Timeline -->
+        <div id="tab-timeline" class="tab-content">
+          <div class="timeline" id="attemptsTimeline"></div>
+        </div>
+
+        <!-- Tab 5: Performance Breakdown -->
+        <div id="tab-perf" class="tab-content">
+          <div class="metric-grid">
+            <div class="metric-card">
+              <div class="metric-card-label">Latencia Total</div>
+              <div class="metric-card-val" id="perfTotalLat">0 ms</div>
+              <div class="metric-card-sub">End-to-End</div>
+            </div>
+          </div>
+          <div id="latencyBarsContainer"></div>
+        </div>
       </div>
     </section>
   </main>
 
   <script>
-    function setPreset(text) {
-      document.getElementById('questionInput').value = text;
+    // App State
+    let currentRole = 'auditor'; // 'directivo' | 'auditor'
+    let currentQueryResponse = null;
+    let loadingInterval = null;
+    let healthInterval = null;
+
+    // Loading phase messages
+    const LOADING_PHASES = [
+      'Vinculando esquema en grafo relacional (ChromaDB + NetworkX)...',
+      'Sondeando catálogos oficiales (Active Value Grounding)...',
+      'Generando SQL determinista con Qwen2.5-Coder:7B...',
+      'Auditando seguridad estática AST con SQLGlot...',
+      'Ejecutando en MariaDB bajo rol dnppr_readonly...',
+      'Sintetizando informe administrativo con Llama-3.2:3B...'
+    ];
+
+    // Initialization
+    window.addEventListener('DOMContentLoaded', () => {
+      checkHealth();
+      healthInterval = setInterval(checkHealth, 15000);
+
+      // Keyboard shortcut Ctrl+Enter / Cmd+Enter
+      document.getElementById('questionInput').addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          submitQuery();
+        }
+      });
+    });
+
+    // Role Switching
+    function setRole(role) {
+      currentRole = role;
+      document.getElementById('roleDirectivoBtn').classList.toggle('active', role === 'directivo');
+      document.getElementById('roleAuditorBtn').classList.toggle('active', role === 'auditor');
+
+      // Update UI components visibility if results are showing
+      applyRoleVisibility();
     }
 
+    function applyRoleVisibility() {
+      const isAuditor = (currentRole === 'auditor');
+      const auditPanel = document.getElementById('auditPanel');
+      if (auditPanel) {
+        auditPanel.classList.toggle('hidden', !isAuditor || !currentQueryResponse || !currentQueryResponse.pipeline_trace);
+      }
+    }
+
+    // Health Check
+    async function checkHealth(manual = false) {
+      const dot = document.getElementById('healthDot');
+      const text = document.getElementById('healthText');
+      try {
+        const res = await fetch('/api/v1/health');
+        const data = await res.json();
+        if (data.status === 'healthy') {
+          dot.className = 'pulse-dot';
+          text.textContent = 'Servicios En Línea';
+        } else {
+          dot.className = 'pulse-dot degraded';
+          text.textContent = 'Servicios Degradados';
+        }
+        if (manual) {
+          const comp = data.components || {};
+          alert(`Estado del Sistema:\n- MariaDB: ${comp.mariadb?.status || 'N/A'}\n- ChromaDB: ${comp.chromadb?.status || 'N/A'} (${comp.chromadb?.indexed_tables || 0} tablas)\n- Ollama: ${comp.ollama?.status || 'N/A'}`);
+        }
+      } catch (err) {
+        dot.className = 'pulse-dot down';
+        text.textContent = 'Sin Conexión';
+      }
+    }
+
+    // Preset helper
+    function applyPreset(query) {
+      const input = document.getElementById('questionInput');
+      input.value = query;
+      input.focus();
+    }
+
+    // Main Query Submission
     async function submitQuery() {
       const question = document.getElementById('questionInput').value.trim();
       const synthesize_answer = document.getElementById('synthCheck').checked;
       if (!question) return;
 
-      const btn = document.getElementById('submitBtn');
-      btn.disabled = true;
-      btn.textContent = 'Procesando...';
+      const submitBtn = document.getElementById('submitBtn');
+      const submitLabel = document.getElementById('submitBtnLabel');
+      const submitIcon = document.getElementById('submitBtnIcon');
+      const loadingCard = document.getElementById('loadingCard');
+      const resultsSection = document.getElementById('resultsSection');
+      const clarifCard = document.getElementById('clarificationCard');
+
+      // UI state loading
+      submitBtn.disabled = true;
+      submitLabel.textContent = 'Procesando...';
+      submitIcon.textContent = '⏳';
+      loadingCard.classList.remove('hidden');
+      resultsSection.classList.add('hidden');
+      clarifCard.classList.add('hidden');
+
+      // Progress animation
+      let phaseIdx = 0;
+      const phaseElem = document.getElementById('loadingPhaseText');
+      phaseElem.textContent = LOADING_PHASES[0];
+      loadingInterval = setInterval(() => {
+        phaseIdx = (phaseIdx + 1) % LOADING_PHASES.length;
+        phaseElem.textContent = LOADING_PHASES[phaseIdx];
+      }, 2400);
 
       try {
         const res = await fetch('/api/v1/query', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question, synthesize_answer })
+          body: JSON.stringify({
+            question,
+            synthesize_answer,
+            role: currentRole
+          })
         });
+
         const data = await res.json();
+        clearInterval(loadingInterval);
+        loadingCard.classList.add('hidden');
+
         if (!res.ok) {
-          alert('Error: ' + (data.detail || JSON.stringify(data)));
+          alert('Error en el pipeline Text-to-SQL: ' + (data.detail || JSON.stringify(data)));
           return;
         }
-        renderResult(data);
+
+        currentQueryResponse = data;
+
+        // Check if clarification is required
+        if (data.needs_clarification && data.clarification) {
+          renderClarificationCard(data.clarification);
+          return;
+        }
+
+        renderResults(data);
       } catch (err) {
-        alert('Error de red: ' + err);
+        clearInterval(loadingInterval);
+        loadingCard.classList.add('hidden');
+        alert('Error de comunicación con el backend: ' + err.message);
       } finally {
-        btn.disabled = false;
-        btn.textContent = 'Consultar';
+        submitBtn.disabled = false;
+        submitLabel.textContent = 'Ejecutar Consulta';
+        submitIcon.textContent = '🚀';
       }
     }
 
-    function renderResult(data) {
-      document.getElementById('resultsSection').classList.remove('hidden');
-      document.getElementById('metaBadges').innerHTML = `
-        <span class="badge"><strong>Latencia:</strong> ${data.latency_ms.toFixed(0)} ms</span>
-        <span class="badge"><strong>Intentos:</strong> ${data.attempts.length}</span>
-        <span class="badge"><strong>Subgrafo (${data.retrieved_tables.length} tablas):</strong> ${data.retrieved_tables.join(', ')}</span>
-      `;
-      document.getElementById('synthesisOutput').textContent =
-        data.natural_language_answer || 'Síntesis en prosa desactivada.';
-      document.getElementById('sqlOutput').textContent = data.sql;
-      document.getElementById('rowCountLabel').textContent = data.row_count;
+    // Render Clarification Card
+    function renderClarificationCard(clarification) {
+      const clarifCard = document.getElementById('clarificationCard');
+      const msgElem = document.getElementById('clarificationMsg');
+      const optsElem = document.getElementById('clarificationOptions');
 
+      msgElem.textContent = clarification.message;
+      optsElem.innerHTML = '';
+
+      clarification.options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = 'clarification-btn';
+        btn.innerHTML = `
+          <span>${opt.label}</span>
+          <span class="clarification-btn-sub">Clic para ejecutar consulta precisa</span>
+        `;
+        btn.onclick = () => {
+          document.getElementById('questionInput').value = opt.rephrased_question;
+          submitQuery();
+        };
+        optsElem.appendChild(btn);
+      });
+
+      clarifCard.classList.remove('hidden');
+      clarifCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    // Render Full Results
+    function renderResults(data) {
+      const resultsSection = document.getElementById('resultsSection');
+      resultsSection.classList.remove('hidden');
+
+      // 1. Result Badges
+      const badgesContainer = document.getElementById('resultBadges');
+      badgesContainer.innerHTML = `
+        <span class="badge-pill success">
+          <strong>Latencia Total:</strong> ${data.latency_ms.toFixed(0)} ms
+        </span>
+        <span class="badge-pill">
+          <strong>Intentos:</strong> ${data.attempts.length}
+        </span>
+        <span class="badge-pill">
+          <strong>Subgrafo:</strong> ${data.retrieved_tables.length} tablas conexas
+        </span>
+        <span class="badge-pill">
+          <strong>Filas:</strong> ${data.row_count} registros
+        </span>
+      `;
+
+      // 2. Synthesis
+      const synthElem = document.getElementById('synthesisOutput');
+      synthElem.textContent = data.natural_language_answer || 'Síntesis narrativa desactivada para esta ejecución.';
+
+      // 3. Table Rows
+      renderTable(data.columns, data.rows);
+
+      // 4. SQL
+      document.getElementById('sqlOutput').textContent = data.sql || '-- Sin sentencia SQL generada';
+
+      // 5. Observability Panel (Auditor Role)
+      if (currentRole === 'auditor' && data.pipeline_trace) {
+        renderObservabilityPanel(data.pipeline_trace, data.attempts, data.retrieved_tables, data.latency_ms);
+      }
+      applyRoleVisibility();
+
+      resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    // Table Rendering
+    function renderTable(columns, rows) {
+      document.getElementById('rowCountLabel').textContent = rows ? rows.length : 0;
       const container = document.getElementById('tableContainer');
-      if (!data.rows || data.rows.length === 0) {
-        container.innerHTML = '<p style="padding: 1rem;">La consulta no devolvió registros.</p>';
+      document.getElementById('tableFilterInput').value = '';
+
+      if (!rows || rows.length === 0) {
+        container.innerHTML = '<p style="padding: 1.5rem; color: var(--text-muted); text-align: center;">La consulta no devolvió filas.</p>';
         return;
       }
-      const headers = data.columns.map(c => `<th>${c}</th>`).join('');
-      const bodyRows = data.rows.slice(0, 100).map(r => {
-        const cells = data.columns.map(c => `<td>${r[c] ?? ''}</td>`).join('');
+
+      const headers = columns.map(c => `<th>${escapeHtml(c)}</th>`).join('');
+      const body = rows.map(r => {
+        const cells = columns.map(c => `<td>${escapeHtml(String(r[c] ?? ''))}</td>`).join('');
         return `<tr>${cells}</tr>`;
       }).join('');
-      container.innerHTML = `<table><thead><tr>${headers}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+
+      container.innerHTML = `
+        <table class="data-table" id="mainDataTable">
+          <thead><tr>${headers}</tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      `;
+    }
+
+    // Client-side quick filter
+    function filterTableRows() {
+      const term = document.getElementById('tableFilterInput').value.toLowerCase();
+      const table = document.getElementById('mainDataTable');
+      if (!table) return;
+
+      const rows = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
+      for (let i = 0; i < rows.length; i++) {
+        const text = rows[i].textContent.toLowerCase();
+        rows[i].style.display = text.includes(term) ? '' : 'none';
+      }
+    }
+
+    // CSV Export
+    function exportTableToCSV() {
+      if (!currentQueryResponse || !currentQueryResponse.rows || currentQueryResponse.rows.length === 0) {
+        alert('No hay datos disponibles para exportar.');
+        return;
+      }
+      const cols = currentQueryResponse.columns;
+      const rows = currentQueryResponse.rows;
+
+      const csvLines = [];
+      csvLines.push(cols.map(c => `"${c.replace(/"/g, '""')}"`).join(','));
+
+      rows.forEach(r => {
+        const line = cols.map(c => {
+          const val = r[c] ?? '';
+          return `"${String(val).replace(/"/g, '""')}"`;
+        }).join(',');
+        csvLines.push(line);
+      });
+
+      const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `consulta_dnppr_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    // Copy SQL
+    function copySQLToClipboard() {
+      const sql = document.getElementById('sqlOutput').textContent;
+      navigator.clipboard.writeText(sql).then(() => {
+        const btn = document.getElementById('copySqlBtn');
+        const orig = btn.textContent;
+        btn.textContent = '¡Copiado!';
+        setTimeout(() => { btn.textContent = orig; }, 2000);
+      });
+    }
+
+    // Observability Tab Switcher
+    function switchAuditTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+
+      event.target.classList.add('active');
+      document.getElementById(tabId).classList.add('active');
+    }
+
+    // Render Observability Details
+    function renderObservabilityPanel(trace, attempts, retrievedTables, totalLatency) {
+      // Tab 1: Schema-Linking
+      document.getElementById('schemaReducPct').textContent = `${trace.schema_reduction_pct.toFixed(1)}%`;
+      document.getElementById('schemaTableCounts').textContent = `${retrievedTables.length} de 25 tablas en subgrafo`;
+      document.getElementById('bridgeCount').textContent = trace.bridge_tables.length;
+
+      const vcList = document.getElementById('vectorCandidatesList');
+      vcList.innerHTML = trace.vector_candidates.map(vc => `
+        <li>
+          <span><strong>${vc.table}</strong></span>
+          <span class="kbd-shortcut">${(vc.similarity * 100).toFixed(1)}% similitud</span>
+        </li>
+      `).join('') || '<li>Sin candidatos vectoriales directos</li>';
+
+      const finalTablesDiv = document.getElementById('finalSubgraphList');
+      finalTablesDiv.innerHTML = retrievedTables.map(t => {
+        const isBridge = trace.bridge_tables.includes(t);
+        const bg = isBridge ? '#FEF3C7' : '#DCFCE7';
+        const color = isBridge ? '#92400E' : '#166534';
+        const border = isBridge ? '#FDE68A' : '#BBF7D0';
+        return `
+          <span style="background: ${bg}; color: ${color}; border: 1px solid ${border}; padding: 0.25rem 0.65rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600;">
+            ${t} ${isBridge ? '(Puente NetworkX)' : ''}
+          </span>
+        `;
+      }).join('');
+
+      // Tab 2: Value Grounding
+      const vgList = document.getElementById('valueGroundingList');
+      vgList.innerHTML = trace.value_probing_matches.map(m => `
+        <li>
+          <span>${escapeHtml(m)}</span>
+          <span style="color: var(--success-green); font-size: 0.8rem; font-weight: 600;">✓ Verificado</span>
+        </li>
+      `).join('') || '<li style="color: var(--text-muted);">No se requirieron filtros de catálogos difusos.</li>';
+
+      // Tab 3: AST
+      const ast = trace.ast_validation || {};
+      document.getElementById('astRootNode').textContent = ast.root_node || 'Select';
+      document.getElementById('astTablesVal').textContent = (ast.tables || []).join(', ') || 'N/A';
+      document.getElementById('astColsVal').textContent = (ast.columns || []).join(', ') || 'N/A';
+
+      // Tab 4: Timeline
+      const timeline = document.getElementById('attemptsTimeline');
+      timeline.innerHTML = attempts.map(att => {
+        const isSuccess = att.status === 'SUCCESS';
+        return `
+          <div class="timeline-item">
+            <div class="timeline-dot ${isSuccess ? '' : 'error'}"></div>
+            <div class="timeline-body">
+              <div style="display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 0.35rem;">
+                <span>Intento #${att.attempt}</span>
+                <span class="badge-pill ${isSuccess ? 'success' : ''}">${att.status}</span>
+              </div>
+              ${att.error_detail ? `<div style="color: var(--error-red); font-size: 0.8rem; margin-bottom: 0.4rem;">${escapeHtml(att.error_detail)}</div>` : ''}
+              <pre style="background: #0F172A; color: #A7F3D0; padding: 0.5rem; border-radius: 4px; font-size: 0.76rem; margin: 0; overflow-x: auto;">${escapeHtml(att.generated_sql)}</pre>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Tab 5: Performance
+      document.getElementById('perfTotalLat').textContent = `${totalLatency.toFixed(0)} ms`;
+      const timings = trace.timings_ms || {};
+      const phases = [
+        { label: '1. Schema-Linking (ChromaDB + NetworkX)', key: 'schema_linking_ms' },
+        { label: '2. Value Grounding (MariaDB Probing)', key: 'value_probing_ms' },
+        { label: '3. Generación SQL & AST (Qwen2.5-Coder + SQLGlot)', key: 'sql_generation_and_ast_ms' },
+        { label: '4. Ejecución en MariaDB (dnppr_readonly)', key: 'db_execution_ms' },
+        { label: '5. Síntesis Narrativa (Llama-3.2:3B)', key: 'synthesis_ms' }
+      ];
+
+      const barsContainer = document.getElementById('latencyBarsContainer');
+      barsContainer.innerHTML = phases.map(p => {
+        const val = timings[p.key] || 0.0;
+        const pct = totalLatency > 0 ? Math.min(100, Math.max(2, (val / totalLatency) * 100)) : 0;
+        return `
+          <div class="latency-bar-container">
+            <div class="latency-bar-header">
+              <span>${p.label}</span>
+              <span><strong>${val.toFixed(1)} ms</strong> (${pct.toFixed(0)}%)</span>
+            </div>
+            <div class="latency-bar-bg">
+              <div class="latency-bar-fill" style="width: ${pct}%;"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
     }
   </script>
 </body>
