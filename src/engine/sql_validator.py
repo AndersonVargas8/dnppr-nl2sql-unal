@@ -258,12 +258,14 @@ class ASTSQLValidator:
                 select_aliases.add(alias_node.alias.lower())
 
         # 5. Validar columnas contra lista negra PII y contra el catálogo de las tablas invocadas
+        validated_cols: List[str] = []
         for col_node in root_expr.find_all(exp.Column):
             col_name = col_node.name
             if not col_name or col_name == "*":
                 continue
             col_low = col_name.lower()
             tbl_qualifier = col_node.table.lower() if col_node.table else ""
+            validated_cols.append(f"{tbl_qualifier}.{col_name}" if tbl_qualifier else col_name)
 
             # 5a. Bloqueo de atributos PII (Privacy-by-Design)
             if col_low in self.FORBIDDEN_PII_COLUMNS:
@@ -467,4 +469,6 @@ class ASTSQLValidator:
             error_type="NONE",
             error_message=None,
             root_node=root_name,
+            tables=sorted(list(dict.fromkeys(referenced_tables))),
+            columns=sorted(list(dict.fromkeys(validated_cols))),
         )

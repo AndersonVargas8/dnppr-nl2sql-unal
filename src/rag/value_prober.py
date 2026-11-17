@@ -19,6 +19,7 @@ except ImportError:
     HAS_RAPIDFUZZ = False
 
 from src.engine.db_executor import MariaDBReadOnlyExecutor
+from src.schemas.query import ClarificationOption, ClarificationPayload
 
 
 class DatabaseValueProber:
@@ -109,6 +110,12 @@ class DatabaseValueProber:
         "sexo",
         "admitidos",
         "admitido",
+        "admitidas",
+        "admitida",
+        "convocatoria",
+        "convocatorias",
+        "admision",
+        "admisiones",
         "promedio",
         "papa",
         "semestre",
@@ -447,20 +454,33 @@ class DatabaseValueProber:
             self._catalog_cache["uab"] = rows
         return self._catalog_cache["uab"]
 
-    def probe_entities(self, question: str, retrieved_tables: List[str]) -> str:
+    def probe_entities_with_details(
+        self, question: str, retrieved_tables: List[str]
+    ) -> Tuple[str, List[str], Optional[ClarificationPayload]]:
         """
-        Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`
-        y retorna el bloque formateado con los IDs exactos para inyectar en el prompt del SLM.
+        Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`,
+        retornando:
+        1. Bloque formateado de comentarios SQL para inyectar en el prompt del SLM.
+        2. Lista textual de coincidencias encontradas para auditoría.
+        3. ClarificationPayload si se detectan múltiples opciones ambiguas sin especificar sede/nivel.
         """
         candidate_tokens, detected_sede, mentions_posgrado = self.extract_candidate_info(question)
         if not candidate_tokens:
-            return ""
+            return "", [], None
 
         tables_set = set(retrieved_tables)
         sections: List[str] = []
+        matches_list: List[str] = []
+        clarification_payload: Optional[ClarificationPayload] = None
+
+        norm_q = self._normalize_text(question)
+        mentions_pregrado = "pregrado" in norm_q.split()
+        user_specified_level = mentions_pregrado or mentions_posgrado
+        is_facultad_intent = "facultad" in question.lower()
 
         # 1. Sondeo en `programa` (umbral >= 70.0, Top-5)
-        if "programa" in tables_set:
+        top_progs: List[Tuple[float, float, Dict[str, Any]]] = []
+        if "programa" in tables_set or bool(candidate_tokens):
             programas = self._get_programas_catalog()
             scored_progs: List[Tuple[float, float, Dict[str, Any]]] = []
             for p in programas:
@@ -486,10 +506,49 @@ class DatabaseValueProber:
                         f"nivel='{p['nivel']}', tipo_nivel='{p['tipo_nivel']}', "
                         f"facultad='{p['facultad']}', sede='{p['sede']}' (similitud: {sim_score:.0f}%)"
                     )
+                    matches_list.append(
+                        f"programa: {p['programa']} (id='{p['id']}', nivel='{p['nivel']}', sede='{p['sede']}', sim={sim_score:.0f}%)"
+                    )
                 sections.append("\n".join(lines))
 
+                # Detección de ambigüedad interactiva para `programa`
+                if not is_facultad_intent and not user_specified_level and detected_sede is None:
+                    high_matches = [p for _, s, p in top_progs if s >= 75.0]
+                    levels_found = {p.get("nivel") for p in high_matches if p.get("nivel")}
+                    sedes_found = {p.get("sede") for p in high_matches if p.get("sede")}
+                    if len(levels_found) > 1 or len(sedes_found) > 1:
+                        options: List[ClarificationOption] = []
+                        seen_keys = set()
+                        for _, sim_s, p in top_progs:
+                            if sim_s >= 70.0:
+                                key = (p["programa"], p["nivel"], p["sede"])
+                                if key in seen_keys:
+                                    continue
+                                seen_keys.add(key)
+                                opt_label = f"{p['programa']} ({p['nivel']} - {p['sede']})"
+                                clean_q = question.rstrip("?¿. \n")
+                                opt_rephrased = f"{clean_q} en el programa {p['programa']} nivel {p['nivel']} en {p['sede']}"
+                                options.append(
+                                    ClarificationOption(
+                                        label=opt_label,
+                                        level=p.get("nivel"),
+                                        sede=p.get("sede"),
+                                        rephrased_question=opt_rephrased,
+                                    )
+                                )
+                                if len(options) >= 4:
+                                    break
+                        if len(options) >= 2:
+                            clarification_payload = ClarificationPayload(
+                                message=(
+                                    f"Se identificaron múltiples programas académicos para '{' '.join(candidate_tokens)}' "
+                                    "en distintas sedes o niveles curriculares. Por favor seleccione la opción correspondiente:"
+                                ),
+                                options=options,
+                            )
+
         # 2. Sondeo en `facultad` (umbral >= 72.0, Top-5)
-        if "facultad" in tables_set:
+        if "facultad" in tables_set or bool(candidate_tokens):
             facultades = self._get_facultades_catalog()
             scored_facs: List[Tuple[float, float, Dict[str, Any]]] = []
             for f in facultades:
@@ -507,6 +566,9 @@ class DatabaseValueProber:
                     lines.append(
                         f"--   id={f['id']}, facultad='{f['facultad']}', "
                         f"sede='{f['sede']}' (similitud: {sim_score:.0f}%)"
+                    )
+                    matches_list.append(
+                        f"facultad: {f['facultad']} (id={f['id']}, sede='{f['sede']}', sim={sim_score:.0f}%)"
                     )
                 sections.append("\n".join(lines))
 
@@ -529,6 +591,9 @@ class DatabaseValueProber:
                     lines.append(
                         f"--   id='{u['id']}', cod_uab='{u['cod_uab']}', uab='{u['uab']}', "
                         f"facultad='{u['facultad']}', sede='{u['sede']}' (similitud: {sim_score:.0f}%)"
+                    )
+                    matches_list.append(
+                        f"uab: {u['uab']} (cod_uab='{u['cod_uab']}', sede='{u['sede']}', sim={sim_score:.0f}%)"
                     )
                 sections.append("\n".join(lines))
 
@@ -559,12 +624,24 @@ class DatabaseValueProber:
                                 f"--   id='{a['id']}', nombre='{a['nombre']}', "
                                 f"creditos={a['creditos']}, cod_uab='{a['cod_uab']}' (similitud: {sim_score:.0f}%)"
                             )
+                            matches_list.append(
+                                f"asignatura: {a['nombre']} (id='{a['id']}', creditos={a['creditos']}, sim={sim_score:.0f}%)"
+                            )
                         sections.append("\n".join(lines))
                 except Exception:
                     pass
 
-        if not sections:
-            return ""
+        prompt_block = ""
+        if sections:
+            header = "-- VALORES REALES ENCONTRADOS EN LA BASE DE DATOS (FILTRAR POR ESTOS IDs EXACTOS):"
+            prompt_block = header + "\n" + "\n".join(sections)
 
-        header = "-- VALORES REALES ENCONTRADOS EN LA BASE DE DATOS (FILTRAR POR ESTOS IDs EXACTOS):"
-        return header + "\n" + "\n".join(sections)
+        return prompt_block, matches_list, clarification_payload
+
+    def probe_entities(self, question: str, retrieved_tables: List[str]) -> str:
+        """
+        Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`
+        y retorna el bloque formateado con los IDs exactos para inyectar en el prompt del SLM.
+        """
+        prompt_block, _, _ = self.probe_entities_with_details(question, retrieved_tables)
+        return prompt_block
