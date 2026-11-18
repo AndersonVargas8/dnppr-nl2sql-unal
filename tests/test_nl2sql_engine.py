@@ -441,6 +441,26 @@ def test_10_query_explainer_non_technical_summary():
     assert "Ingeniería  De Sistemas" in ans or "PRE2372" in ans
 
 
+def test_11_hierarchical_disaggregation_subacceso_paes():
+    """
+    Verifica que al consultar admitidos de PAES desagregados por modalidad,
+    el motor filtre por tsa.tipo_subacceso = 'PAES' y agrupe obligatoriamente por
+    sa.subacceso (Nivel 2), devolviendo las distintas modalidades en MariaDB en vez
+    de colapsar en una sola fila.
+    """
+    engine = NL2SQLEngine()
+    q = "numero de admitidos de los paes en 2026-1 por cada modalidad"
+    res = engine.process_question(q, skip_clarification=True, synthesize_answer=False)
+
+    assert "tipo_subacceso" in res.sql.lower()
+    assert "subacceso" in res.sql.lower()
+    assert "group by sa.subacceso" in res.sql.lower() or "group by subacceso" in res.sql.lower()
+    assert "group by tsa.tipo_subacceso" not in res.sql.lower()
+    assert res.row_count >= 2
+    assert any("indígenas" in str(r).lower() or "bachilleres" in str(r).lower() for r in res.rows)
+
+
+
 
 
 

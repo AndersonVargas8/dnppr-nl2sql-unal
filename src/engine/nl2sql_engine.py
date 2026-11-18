@@ -306,6 +306,30 @@ GROUP BY ha.id, p.programa, ha.papa
 ORDER BY ha.papa DESC
 LIMIT 500;
 ```
+
+Ejemplo 17 (Conteo de admitidos en programas especiales de admisión por modalidad específica):
+Pregunta: numero de admitidos de los paes en 2026-1 por cada modalidad
+Valores encontrados en BD:
+-- Catálogo `subacceso` (modalidades específicas de admisión en MariaDB):
+--   id=3, subacceso='Integrantes de Comunidades Indígenas', subtipo_subacceso='PAES - Indígenas', tipo_subacceso='PAES'
+--   id=4, subacceso='Mejores Bachilleres de Municipios Pobres', subtipo_subacceso='PAES - MB Municipios Pobres', tipo_subacceso='PAES'
+--   id=5, subacceso='Mejores Bachilleres', subtipo_subacceso='PAES - Mejores Bachilleres', tipo_subacceso='PAES'
+--   id=21, subacceso='Mejores Bachilleres de Población Negra, Afrocolombiana, Palenquera y Raizal', subtipo_subacceso='PAES - MB NARP', tipo_subacceso='PAES'
+--   id=24, subacceso='Víctimas del Conflicto Armado en Colombia', subtipo_subacceso='PAES - Víctimas del Conficto', tipo_subacceso='PAES'
+SQL:
+```sql
+SELECT
+  sa.subacceso AS modalidad_paes,
+  COUNT(DISTINCT a.id) AS total_admitidos
+FROM admision AS a
+JOIN historia_academica AS ha ON a.historia_academica_id = ha.id
+JOIN subacceso AS sa ON ha.subacceso_id = sa.id
+JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id
+WHERE tsa.tipo_subacceso = 'PAES'
+  AND a.convocatoria LIKE '2026-1%'
+GROUP BY sa.subacceso
+ORDER BY total_admitidos DESC;
+```
 """.strip()
 
 
@@ -475,7 +499,16 @@ class NL2SQLEngine:
             "o egresados (por ejemplo, con su PAPA o número de matrículas), identifica cada fila OBLIGATORIAMENTE mediante su llave subrogada "
             "anónima ('ha.id AS historia_academica_id' o 'e.id AS egreso_id'). NUNCA intentes proyectar nombres ni inventes columnas PII. "
             "Calcula las agregaciones por estudiante (ej. 'COUNT(DISTINCT m.id) AS numero_matriculas') y agrupa por 'ha.id' "
-            "(junto con las columnas no agregadas proyectadas, como 'p.programa', 'ha.papa')."
+            "(junto con las columnas no agregadas proyectadas, como 'p.programa', 'ha.papa').\n"
+            "19. JERARQUÍA DE ADMISIONES ESPECIALES Y REGLA DE DESAGREGACIÓN (`tipo_subacceso` vs `subacceso`):\n"
+            "    - `tsa.tipo_subacceso` contiene ÚNICAMENTE la categoría macro general ('PAES', 'PEAMA', 'PAET', 'Regular').\n"
+            "    - `sa.subacceso` y `sa.subtipo_subacceso` contienen las modalidades específicas desagregadas (ej. para PAES: "
+            "'Víctimas del Conflicto Armado en Colombia', 'Integrantes de Comunidades Indígenas', 'Mejores Bachilleres de Población Negra, "
+            "Afrocolombiana, Palenquera y Raizal', 'Mejores Bachilleres de Municipios Pobres', 'Mejores Bachilleres').\n"
+            "    - Cuando el usuario filtre por 'PAES' (o 'PEAMA' o 'PAET') y pida desagregar 'por modalidad', 'por cada modalidad', "
+            "'por tipo de PAES' o 'por subacceso', ESTÁ TERMINANTEMENTE PROHIBIDO agrupar por `tsa.tipo_subacceso` (eso colapsaría "
+            "el resultado en una sola fila agregada); proyecta y agrupa obligatoriamente por `sa.subacceso` (y opcionalmente `sa.subtipo_subacceso`):\n"
+            "      `SELECT sa.subacceso AS modalidad_paes, COUNT(DISTINCT a.id) AS total_admitidos FROM admision AS a JOIN historia_academica AS ha ON a.historia_academica_id = ha.id JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAES' AND a.convocatoria LIKE '2026-1%' GROUP BY sa.subacceso ORDER BY total_admitidos DESC;`."
         )
 
         prompt_parts = [
