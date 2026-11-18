@@ -1222,6 +1222,21 @@ class NL2SQLEngine:
                 allow_program_like=allow_prog_like,
                 question=clean_question,
             )
+
+            # Auto-reparación determinista del AST si únicamente falta el contexto institucional
+            if not validation.is_valid and validation.error_type == "MISSING_INSTITUTIONAL_CONTEXT":
+                repaired_sql = self.sql_validator.repair_institutional_context(raw_llm_output or extracted_sql)
+                if repaired_sql:
+                    repaired_val = self.sql_validator.validate(
+                        repaired_sql,
+                        allow_program_like=allow_prog_like,
+                        question=clean_question,
+                    )
+                    if repaired_val.is_valid and repaired_val.sanitized_sql:
+                        validation = repaired_val
+                        raw_llm_output = repaired_sql
+                        extracted_sql = repaired_sql
+
             total_sql_gen_ast_time += (time.perf_counter() - t_sql_start)
 
             if not validation.is_valid or not validation.sanitized_sql:

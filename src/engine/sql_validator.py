@@ -755,7 +755,10 @@ class ASTSQLValidator:
                     error_message=(
                         "Regla institucional obligatoria: al filtrar por programa debes proyectar y agrupar "
                         "por s.sede, f.facultad y p.programa; al filtrar por facultad debes proyectar s.sede y f.facultad; "
-                        "al filtrar por sede debes proyectar s.sede."
+                        "al filtrar por sede debes proyectar s.sede. "
+                        "OBLIGATORIO: Agrega los JOINs 'JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id', "
+                        "proyecta en SELECT 's.sede AS nombre_sede, f.facultad AS nombre_facultad, p.programa AS nombre_programa' "
+                        "y agrúpalos en GROUP BY."
                     ),
                     root_node=root_name,
                 )
@@ -783,6 +786,191 @@ class ASTSQLValidator:
     ) -> ValidationResult:
         """Compuerta determinista delegada para verificar existencia de IDs en MariaDB."""
         return verify_filter_ids_exist(sql, db_executor, question=question)
+
+    def repair_institutional_context(self, sql_str: str) -> Optional[str]:
+        """
+        Repara determinísticamente el AST SQL cuando se detecta `MISSING_INSTITUTIONAL_CONTEXT`:
+        1. Inyecta los JOINs faltantes hacia `facultad` y `sede` a partir de `programa` (o `facultad` hacia `sede`).
+        2. Inyecta en SELECT las columnas jerárquicas requeridas (`s.sede AS nombre_sede`, `f.facultad AS nombre_facultad`, `p.programa AS nombre_programa`).
+        3. Si la consulta tiene funciones agregadas o ya posee GROUP BY, inyecta dichas columnas en el GROUP BY.
+        Retorna la sentencia SQL reparada, o None si no fue posible reparar el AST.
+        """
+        try:
+            clean_sql = re.sub(r"^```(?:sql)?\s*", "", sql_str.strip(), flags=re.IGNORECASE)
+            clean_sql = re.sub(r"\s*```$", "", clean_sql.strip())
+
+            tree = sqlglot.parse_one(clean_sql, read="mysql")
+            if not isinstance(tree, exp.Select):
+                select_expr = tree.find(exp.Select)
+                if not select_expr:
+                    return None
+                tree = select_expr
+
+            # 1. Mapear alias y tablas existentes
+            alias_to_table: Dict[str, str] = {}
+            table_to_alias: Dict[str, str] = {}
+            for table_expr in tree.find_all(exp.Table):
+                t_name = table_expr.name.lower()
+                alias = table_expr.alias_or_name.lower()
+                alias_to_table[alias] = t_name
+                alias_to_table[t_name] = t_name
+                if t_name not in table_to_alias:
+                    table_to_alias[t_name] = alias
+
+            # 2. Detectar filtros institucionales en WHERE
+            filters_programa = False
+            filters_facultad = False
+            filters_sede = False
+
+            for where_node in tree.find_all(exp.Where):
+                for col in where_node.find_all(exp.Column):
+                    col_name_low = col.name.lower()
+                    col_tbl_low = col.table.lower() if col.table else ""
+                    real_t = alias_to_table.get(col_tbl_low, col_tbl_low)
+                    if real_t == "programa" or col_name_low in ("programa_id", "cod_programa"):
+                        filters_programa = True
+                    elif real_t == "facultad" or col_name_low in ("facultad_id", "cod_facultad"):
+                        filters_facultad = True
+                    elif real_t == "sede" or col_name_low in ("sede_id", "cod_sede"):
+                        filters_sede = True
+
+            if not (filters_programa or filters_facultad or filters_sede):
+                return None
+
+            existing_tables = set(alias_to_table.values())
+
+            # 3. Inyectar JOINs faltantes
+            if filters_programa:
+                if "programa" not in existing_tables:
+                    for t, a in list(table_to_alias.items()):
+                        if t in ("matricula", "historia_academica", "admision", "linea_acta", "asignatura", "egreso"):
+                            dummy = sqlglot.parse_one(f"SELECT * FROM t JOIN programa AS p ON {a}.programa_id = p.id", read="mysql")
+                            tree.append("joins", dummy.find(exp.Join))
+                            alias_to_table["p"] = "programa"
+                            table_to_alias["programa"] = "p"
+                            existing_tables.add("programa")
+                            break
+
+                p_alias = table_to_alias.get("programa", "p")
+                if "facultad" not in existing_tables:
+                    dummy = sqlglot.parse_one(f"SELECT * FROM t JOIN facultad AS f ON {p_alias}.facultad_id = f.id", read="mysql")
+                    tree.append("joins", dummy.find(exp.Join))
+                    alias_to_table["f"] = "facultad"
+                    table_to_alias["facultad"] = "f"
+                    existing_tables.add("facultad")
+
+                f_alias = table_to_alias.get("facultad", "f")
+                if "sede" not in existing_tables:
+                    dummy = sqlglot.parse_one(f"SELECT * FROM t JOIN sede AS s ON {f_alias}.sede_id = s.id", read="mysql")
+                    tree.append("joins", dummy.find(exp.Join))
+                    alias_to_table["s"] = "sede"
+                    table_to_alias["sede"] = "s"
+                    existing_tables.add("sede")
+
+            elif filters_facultad:
+                f_alias = table_to_alias.get("facultad", "f")
+                if "sede" not in existing_tables:
+                    dummy = sqlglot.parse_one(f"SELECT * FROM t JOIN sede AS s ON {f_alias}.sede_id = s.id", read="mysql")
+                    tree.append("joins", dummy.find(exp.Join))
+                    alias_to_table["s"] = "sede"
+                    table_to_alias["sede"] = "s"
+                    existing_tables.add("sede")
+
+            p_alias = table_to_alias.get("programa", "p")
+            f_alias = table_to_alias.get("facultad", "f")
+            s_alias = table_to_alias.get("sede", "s")
+
+            # 4. Inspeccionar columnas existentes en SELECT
+            select_has_prog = False
+            select_has_fac = False
+            select_has_sede = False
+
+            for s in tree.selects:
+                for col in s.find_all(exp.Column):
+                    col_name_low = col.name.lower()
+                    col_tbl_low = col.table.lower() if col.table else ""
+                    real_t = alias_to_table.get(col_tbl_low, col_tbl_low)
+                    if (real_t == "programa" and col_name_low in ("programa", "cod_programa")) or col_name_low == "programa":
+                        select_has_prog = True
+                    elif (real_t == "facultad" and col_name_low in ("facultad", "cod_facultad")) or col_name_low == "facultad":
+                        select_has_fac = True
+                    elif (real_t == "sede" and col_name_low in ("sede", "cod_sede")) or col_name_low == "sede":
+                        select_has_sede = True
+
+            cols_to_select = []
+            if filters_programa:
+                if not select_has_prog:
+                    cols_to_select.append((f"{p_alias}.programa", "nombre_programa"))
+                if not select_has_fac:
+                    cols_to_select.append((f"{f_alias}.facultad", "nombre_facultad"))
+                if not select_has_sede:
+                    cols_to_select.append((f"{s_alias}.sede", "nombre_sede"))
+            elif filters_facultad:
+                if not select_has_fac:
+                    cols_to_select.append((f"{f_alias}.facultad", "nombre_facultad"))
+                if not select_has_sede:
+                    cols_to_select.append((f"{s_alias}.sede", "nombre_sede"))
+            elif filters_sede:
+                if not select_has_sede:
+                    cols_to_select.append((f"{s_alias}.sede", "nombre_sede"))
+
+            for expr_str, alias_str in cols_to_select:
+                dummy_sel = sqlglot.parse_one(f"SELECT {expr_str} AS {alias_str} FROM t", read="mysql")
+                tree.expressions.insert(0, dummy_sel.selects[0])
+
+            # 5. Inspeccionar y actualizar GROUP BY
+            has_agg = bool(list(tree.find_all(self.AGGREGATE_NODE_TYPES)))
+            group_node = tree.find(exp.Group)
+
+            if has_agg or group_node:
+                group_has_prog = False
+                group_has_fac = False
+                group_has_sede = False
+
+                if group_node:
+                    for g in group_node.expressions:
+                        for col in g.find_all(exp.Column):
+                            col_name_low = col.name.lower()
+                            col_tbl_low = col.table.lower() if col.table else ""
+                            real_t = alias_to_table.get(col_tbl_low, col_tbl_low)
+                            if (real_t == "programa" and col_name_low in ("programa", "id", "cod_programa")) or col_name_low == "programa":
+                                group_has_prog = True
+                            elif (real_t == "facultad" and col_name_low in ("facultad", "id", "cod_facultad")) or col_name_low == "facultad":
+                                group_has_fac = True
+                            elif (real_t == "sede" and col_name_low in ("sede", "id", "cod_sede")) or col_name_low == "sede":
+                                group_has_sede = True
+
+                cols_to_group = []
+                if filters_programa:
+                    if not group_has_prog:
+                        cols_to_group.append(f"{p_alias}.programa")
+                    if not group_has_fac:
+                        cols_to_group.append(f"{f_alias}.facultad")
+                    if not group_has_sede:
+                        cols_to_group.append(f"{s_alias}.sede")
+                elif filters_facultad:
+                    if not group_has_fac:
+                        cols_to_group.append(f"{f_alias}.facultad")
+                    if not group_has_sede:
+                        cols_to_group.append(f"{s_alias}.sede")
+                elif filters_sede:
+                    if not group_has_sede:
+                        cols_to_group.append(f"{s_alias}.sede")
+
+                if cols_to_group:
+                    existing_exprs = list(group_node.expressions) if group_node else []
+                    new_group_exprs = []
+                    for c_str in reversed(cols_to_group):
+                        dummy_g = sqlglot.parse_one(f"SELECT * FROM t GROUP BY {c_str}", read="mysql")
+                        new_group_exprs.append(dummy_g.find(exp.Group).expressions[0])
+                    for ge in existing_exprs:
+                        if ge not in new_group_exprs:
+                            new_group_exprs.append(ge)
+                    tree.set("group", exp.Group(expressions=new_group_exprs))
+
+            return tree.sql(dialect="mysql") + ";"
+        except Exception:
+            return None
 
 
 CATALOG_ID_CONFIG: Dict[str, Dict[str, Any]] = {

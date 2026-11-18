@@ -919,11 +919,18 @@ class DatabaseValueProber:
             for p in programas:
                 s1 = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
                 s2 = self._compute_fuzzy_score(program_tokens, p["_norm_name"]) if program_tokens else 0.0
-                s3 = max((self._compute_fuzzy_score(ng, p["_norm_name"]) for ng in ngrams), default=0.0)
+                s3 = max(
+                    (self._compute_fuzzy_score(ng, p["_norm_name"]) * (len(ng) / n_tok) for ng in ngrams),
+                    default=0.0,
+                ) if n_tok > 1 else max((self._compute_fuzzy_score(ng, p["_norm_name"]) for ng in ngrams), default=0.0)
                 base_score = max(s1, s2, s3)
                 if base_score >= 70.0:
                     # Ordenamiento secundario: priorizar fuertemente coincidencia de sede real y Pregrado por defecto
                     rank_boost = base_score
+                    norm_words = p["_norm_name"].split()
+                    tokens_eval = program_tokens if program_tokens else candidate_tokens
+                    if all(tok in norm_words for tok in tokens_eval):
+                        rank_boost += 30.0
                     if detected_sede and p.get("sede") == detected_sede:
                         rank_boost += 25.0
                     elif detected_sede and p.get("sede") != detected_sede:

@@ -510,6 +510,58 @@ def test_12_institutional_context_and_comments_rejection():
     assert any("artes" in str(r).lower() or "bogotá" in str(r).lower() for r in res.rows)
 
 
+def test_13_auto_repair_institutional_context():
+    """
+    Verifica que:
+    1. ASTSQLValidator.repair_institutional_context repare determinísticamente consultas
+       que filtran por programa/facultad/sede pero carecen de la proyección jerárquica y JOINs institucionales.
+    2. Las consultas como 'numero de admitidos en ingenieria de sistemas en 2024-1' o
+       'promedio de papa en derecho' se resuelvan exitosamente en el Intento #1
+       sin agotar los 3 intentos de autocorrección por MISSING_INSTITUTIONAL_CONTEXT.
+    """
+    from src.engine.nl2sql_engine import NL2SQLEngine
+    from src.engine.sql_validator import ASTSQLValidator
+
+    validator = ASTSQLValidator()
+
+    # 1. Verificación directa de autorreparación del AST
+    raw_sql = (
+        "SELECT COUNT(DISTINCT a.id) AS total_admitidos "
+        "FROM admision AS a "
+        "JOIN historia_academica AS ha ON a.historia_academica_id = ha.id "
+        "JOIN programa AS p ON ha.programa_id = p.id "
+        "WHERE p.id = 'PRE2372' AND a.convocatoria LIKE '2024-1%'"
+    )
+    val_initial = validator.validate(raw_sql)
+    assert not val_initial.is_valid
+    assert val_initial.error_type == "MISSING_INSTITUTIONAL_CONTEXT"
+
+    repaired = validator.repair_institutional_context(raw_sql)
+    assert repaired is not None
+    assert "facultad" in repaired.lower()
+    assert "sede" in repaired.lower()
+    assert "nombre_sede" in repaired.lower()
+    assert "nombre_facultad" in repaired.lower()
+    assert "nombre_programa" in repaired.lower()
+    assert "group by" in repaired.lower()
+
+    val_repaired = validator.validate(repaired)
+    assert val_repaired.is_valid
+    assert val_repaired.error_type == "NONE"
+
+    # 2. Ejecución End-to-End en el motor NL2SQL
+    engine = NL2SQLEngine()
+    q = "numero de admitidos en ingenieria de sistemas en 2024-1"
+    res = engine.process_question(q, skip_clarification=True, synthesize_answer=False)
+    assert len(res.attempts) == 1
+    assert res.attempts[0].status == "SUCCESS"
+    assert res.row_count >= 1
+    assert "nombre_sede" in res.sql
+    assert "nombre_facultad" in res.sql
+    assert "nombre_programa" in res.sql
+    assert any("bogotá" in str(r).lower() or "sistemas" in str(r).lower() for r in res.rows)
+
+
 
 
 
