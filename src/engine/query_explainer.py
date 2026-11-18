@@ -214,6 +214,12 @@ class QueryExplainer:
             if "estrato" in left_sql:
                 return f"Estrato socioeconómico: {val}"
 
+            # Calificación / Asignaturas reprobadas
+            if "calificacion" in left_sql:
+                if val == "RE":
+                    return "Condición de asignatura: Reprobada ('RE')"
+                return f"Calificación: {val}"
+
             return f"Filtro: {node.left.sql()} = {val}"
 
         # Operador LIKE (periodos semestrales o anuales)
@@ -256,6 +262,8 @@ class QueryExplainer:
         if isinstance(node, (exp.LTE, exp.LT)):
             left_sql = node.left.sql().lower()
             val = self._clean_literal_val(node.right.sql())
+            if "calificacion" in left_sql:
+                return f"Condición de calificación: Menor a {val} (asignaturas reprobadas)"
             if "periodo_grado" in left_sql:
                 return f"Año de grado: Hasta {val}"
             if "periodo" in left_sql:
@@ -379,6 +387,8 @@ class QueryExplainer:
                     metrics.append("Conteo de matrículas cursadas")
                 elif "e.id" in inner_sql or "egreso" in inner_sql:
                     metrics.append("Conteo total de graduados / egresos únicos")
+                elif "la.id" in inner_sql or "linea_acta" in inner_sql or "reprobada" in alias:
+                    metrics.append("Conteo de asignaturas reprobadas")
                 elif inner_sql in ("*", "1") or not inner_sql:
                     metrics.append("Conteo total de registros encontrados")
                 else:

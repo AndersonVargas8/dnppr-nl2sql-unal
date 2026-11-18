@@ -86,35 +86,43 @@ ORDER BY total_estudiantes DESC;
 
 Ejemplo 4 (Consulta de matriculados de una carrera específica con periodo corto YYYY-P y Active Value Grounding):
 Pregunta: Matriculados del programa de pregrado de enfermeria en 2021-2
-Valores encontrados en BD: id='PRE105', programa='Enfermería', nivel='Pregrado', sede='Sede Bogotá'
+Valores encontrados en BD: id='PRE105', programa='Enfermería', nivel='Pregrado', sede='Sede Bogotá', facultad='Facultad De Enfermería'
 SQL:
 ```sql
 SELECT
+  s.sede AS nombre_sede,
+  f.facultad AS nombre_facultad,
   p.programa AS nombre_programa,
   m.periodo AS periodo_matricula,
   COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
 FROM matricula AS m
 JOIN programa AS p ON m.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
 WHERE p.id = 'PRE105'
   AND m.periodo LIKE '2021-2S%'
   AND m.cancelacion = 0
-GROUP BY p.programa, m.periodo;
+GROUP BY s.sede, f.facultad, p.programa, m.periodo;
 ```
 
 Ejemplo 5 (Conteo de matriculados por periodo sin filtro temporal):
 Pregunta: número de matriculados por periodo para el programa de odontología
-Valores encontrados en BD: id='PRE212', programa='Odontología', nivel='Pregrado', sede='Sede Bogotá'
+Valores encontrados en BD: id='PRE212', programa='Odontología', nivel='Pregrado', sede='Sede Bogotá', facultad='Facultad De Odontología'
 SQL:
 ```sql
 SELECT
+  s.sede AS nombre_sede,
+  f.facultad AS nombre_facultad,
   p.programa AS nombre_programa,
   m.periodo AS periodo_matricula,
   COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
 FROM matricula AS m
 JOIN programa AS p ON m.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
 WHERE p.id = 'PRE212'
   AND m.cancelacion = 0
-GROUP BY p.programa, m.periodo
+GROUP BY s.sede, f.facultad, p.programa, m.periodo
 ORDER BY m.periodo ASC;
 ```
 
@@ -170,20 +178,21 @@ ORDER BY total_egresados DESC;
 
 Ejemplo 9 (Conteo de admitidos por periodo/convocatoria para un programa y sede):
 Pregunta: número de admitidos por periodo para el programa de farmacia en bogotá
-Valores encontrados en BD: id='PRE108', programa='Farmacia', nivel='Pregrado', sede='Sede Bogotá', sede_id=1101
+Valores encontrados en BD: id='PRE108', programa='Farmacia', nivel='Pregrado', sede='Sede Bogotá', facultad='Facultad De Ciencias', sede_id=1101
 SQL:
 ```sql
 SELECT
-  a.convocatoria AS periodo_admision,
-  p.programa AS nombre_programa,
   s.sede AS nombre_sede,
+  f.facultad AS nombre_facultad,
+  p.programa AS nombre_programa,
+  a.convocatoria AS periodo_admision,
   COUNT(DISTINCT a.id) AS total_admitidos
 FROM admision AS a
 JOIN programa AS p ON a.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 JOIN sede AS s ON f.sede_id = s.id
 WHERE p.id = 'PRE108'
-GROUP BY a.convocatoria, p.programa, s.sede
+GROUP BY s.sede, f.facultad, p.programa, a.convocatoria
 ORDER BY a.convocatoria DESC;
 ```
 
@@ -238,8 +247,9 @@ Valores encontrados en BD:
 SQL:
 ```sql
 SELECT
-  p.programa AS nombre_programa,
   s.sede AS nombre_sede,
+  f.facultad AS nombre_facultad,
+  p.programa AS nombre_programa,
   COUNT(DISTINCT ha.id) AS total_estudiantes_activos
 FROM historia_academica AS ha
 JOIN acceso AS a ON ha.acceso_id = a.id
@@ -249,7 +259,7 @@ JOIN sede AS s ON f.sede_id = s.id
 WHERE a.id IN (3, 5)
   AND p.programa LIKE '%Sistemas%'
   AND ha.estado = 'Activo'
-GROUP BY p.programa, s.sede;
+GROUP BY s.sede, f.facultad, p.programa;
 ```
 
 Ejemplo 14 (Conteo de matriculados por nivel de formación en un periodo):
@@ -287,22 +297,25 @@ Ejemplo 16 (Lista anonimizada de egresados de una carrera en un periodo con mét
 Pregunta: lista de egresados de ingenieria de sistemas en 2024-2 con papa y numero de matriculas
 Valores encontrados en BD:
 -- Catálogo `programa` (coincidencias cercanas):
---   id='PRE2372', programa='Ingeniería  De Sistemas Y Computación', nivel='Pregrado', sede='Sede Bogotá'
---   id='PRE355', programa='Ingeniería De Sistemas E Informática', nivel='Pregrado', sede='Sede Medellín'
+--   id='PRE2372', programa='Ingeniería  De Sistemas Y Computación', nivel='Pregrado', sede='Sede Bogotá', facultad='Facultad De Ingeniería'
 SQL:
 ```sql
 SELECT
-  ha.id AS historia_academica_id,
+  s.sede AS nombre_sede,
+  f.facultad AS nombre_facultad,
   p.programa AS nombre_programa,
+  ha.id AS historia_academica_id,
   ha.papa,
   COUNT(DISTINCT m.id) AS numero_matriculas
 FROM egreso AS e
 JOIN historia_academica AS ha ON e.historia_academica_id = ha.id
 JOIN programa AS p ON ha.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
 LEFT JOIN matricula AS m ON ha.id = m.historia_academica_id
 WHERE p.id = 'PRE2372'
   AND e.periodo_grado LIKE '2024-2S%'
-GROUP BY ha.id, p.programa, ha.papa
+GROUP BY s.sede, f.facultad, p.programa, ha.id, ha.papa
 ORDER BY ha.papa DESC
 LIMIT 500;
 ```
@@ -329,6 +342,28 @@ WHERE tsa.tipo_subacceso = 'PAES'
   AND a.convocatoria LIKE '2026-1%'
 GROUP BY sa.subacceso
 ORDER BY total_admitidos DESC;
+```
+
+Ejemplo 18 (Consulta de asignaturas reprobadas por programa curricular en un periodo académico):
+Pregunta: asignaturas reprobadas en musica en 2026-1
+Valores encontrados en BD:
+-- Catálogo `programa` (coincidencias cercanas):
+--   id='PRE242', programa='Música', nivel='Pregrado', sede='Sede Bogotá', facultad='Facultad De Artes'
+SQL:
+```sql
+SELECT
+  s.sede AS nombre_sede,
+  f.facultad AS nombre_facultad,
+  p.programa AS nombre_programa,
+  COUNT(DISTINCT la.id) AS total_asignaturas_reprobadas
+FROM linea_acta AS la
+JOIN programa AS p ON la.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
+WHERE p.id = 'PRE242'
+  AND la.periodo = '2026-1S'
+  AND (la.calificacion_numerica < 3.0 OR la.calificacion_alfabetica = 'RE')
+GROUP BY s.sede, f.facultad, p.programa;
 ```
 """.strip()
 
@@ -508,7 +543,18 @@ class NL2SQLEngine:
             "    - Cuando el usuario filtre por 'PAES' (o 'PEAMA' o 'PAET') y pida desagregar 'por modalidad', 'por cada modalidad', "
             "'por tipo de PAES' o 'por subacceso', ESTÁ TERMINANTEMENTE PROHIBIDO agrupar por `tsa.tipo_subacceso` (eso colapsaría "
             "el resultado en una sola fila agregada); proyecta y agrupa obligatoriamente por `sa.subacceso` (y opcionalmente `sa.subtipo_subacceso`):\n"
-            "      `SELECT sa.subacceso AS modalidad_paes, COUNT(DISTINCT a.id) AS total_admitidos FROM admision AS a JOIN historia_academica AS ha ON a.historia_academica_id = ha.id JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAES' AND a.convocatoria LIKE '2026-1%' GROUP BY sa.subacceso ORDER BY total_admitidos DESC;`."
+            "      `SELECT sa.subacceso AS modalidad_paes, COUNT(DISTINCT a.id) AS total_admitidos FROM admision AS a JOIN historia_academica AS ha ON a.historia_academica_id = ha.id JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id WHERE tsa.tipo_subacceso = 'PAES' AND a.convocatoria LIKE '2026-1%' GROUP BY sa.subacceso ORDER BY total_admitidos DESC;`.\n"
+            "20. CONTEXTO INSTITUCIONAL OBLIGATORIO Y PROHIBICIÓN TOTAL DE COMENTARIOS SQL:\n"
+            "    - PROHIBICIÓN DE COMENTARIOS: NUNCA incluyas comentarios SQL (`--` o `/* ... */`) en la sentencia SQL generada. "
+            "Responde ÚNICAMENTE con código SQL ejecutable sin comentarios ni notas.\n"
+            "    - CONTEXTO INSTITUCIONAL OBLIGATORIO (sede, facultad, programa):\n"
+            "      * Si la consulta filtra por `programa` (`p.id = '...'` o `p.programa`), DEBES proyectar y agrupar obligatoriamente por "
+            "`s.sede AS nombre_sede, f.facultad AS nombre_facultad, p.programa AS nombre_programa`, incluyendo los JOINs correspondientes "
+            "(`programa -> facultad -> sede`: `JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id`).\n"
+            "      * Si la consulta filtra por `facultad`, DEBES proyectar y agrupar obligatoriamente por `s.sede, f.facultad`.\n"
+            "      * Si la consulta filtra por `sede`, DEBES proyectar y agrupar obligatoriamente por `s.sede`.\n"
+            "    - CERO CÓDIGOS INVENTADOS: Si el bloque de catálogo indica que Música es id='PRE242', usa obligatoriamente 'PRE242'. "
+            "Está TERMINANTEMENTE PROHIBIDO inventar códigos como 'PRE213'."
         )
 
         prompt_parts = [
@@ -596,6 +642,10 @@ class NL2SQLEngine:
             pop_name = "matriculados"
             pop_label = "estudiantes matriculados"
             forbidden = "egresados"
+        elif "reprobada" in sql_lower or "reprobada" in q_lower or "linea_acta" in sql_lower:
+            pop_name = "asignaturas reprobadas"
+            pop_label = "asignaturas reprobadas"
+            forbidden = None
         else:
             pop_name = "estudiantes"
             pop_label = "estudiantes / registros académicos"
@@ -1011,6 +1061,15 @@ class NL2SQLEngine:
             extra_tables_needed.append("facultad")
         if any("sede:" in m for m in probed_matches) and "sede" not in retrieved_tables and "sede" not in extra_tables_needed:
             extra_tables_needed.append("sede")
+
+        # Expansión ascendente de jerarquía institucional en DDL context (programa -> facultad -> sede)
+        if "programa" in retrieved_tables or "programa" in extra_tables_needed:
+            for t in ("facultad", "sede"):
+                if t not in retrieved_tables and t not in extra_tables_needed:
+                    extra_tables_needed.append(t)
+        if "facultad" in retrieved_tables or "facultad" in extra_tables_needed:
+            if "sede" not in retrieved_tables and "sede" not in extra_tables_needed:
+                extra_tables_needed.append("sede")
 
         # Aplicación de reglas y amarres derivados de memoria conversacional
         if forced_info:

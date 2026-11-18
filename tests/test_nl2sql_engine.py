@@ -460,6 +460,57 @@ def test_11_hierarchical_disaggregation_subacceso_paes():
     assert any("indígenas" in str(r).lower() or "bachilleres" in str(r).lower() for r in res.rows)
 
 
+def test_12_institutional_context_and_comments_rejection():
+    """
+    Verifica:
+    1. Rechazo estricto de comentarios SQL (-- y /* ... */) con SQL_COMMENTS_NOT_ALLOWED.
+    2. Exigencia de contexto institucional obligatorio (s.sede, f.facultad, p.programa) con MISSING_INSTITUTIONAL_CONTEXT.
+    3. Expansión ascendente en GraphSchemaLinker (programa -> facultad -> sede).
+    4. Ejecución end-to-end sobre 'Música' sin IDs inventados ('PRE242') y con proyección jerárquica.
+    """
+    from src.engine.sql_validator import ASTSQLValidator
+    from src.rag.schema_linker import GraphSchemaLinker
+
+    validator = ASTSQLValidator()
+
+    # 1. Comentarios rechazados
+    res_comment = validator.validate("SELECT p.programa FROM programa p WHERE p.id = 'PRE213' /* Reemplaza PRE213 */")
+    assert not res_comment.is_valid
+    assert res_comment.error_type == "SQL_COMMENTS_NOT_ALLOWED"
+
+    # 2. Contexto institucional faltante
+    res_no_ctx = validator.validate("SELECT COUNT(DISTINCT la.id) as total FROM linea_acta la JOIN programa p ON la.programa_id = p.id WHERE p.id = 'PRE242'")
+    assert not res_no_ctx.is_valid
+    assert res_no_ctx.error_type == "MISSING_INSTITUTIONAL_CONTEXT"
+
+    # 3. Expansión ascendente en GraphSchemaLinker
+    linker = GraphSchemaLinker()
+    retrieved_prog = linker.retrieve("matriculados en el programa de medicina")
+    assert "programa" in retrieved_prog.tables
+    assert "facultad" in retrieved_prog.tables
+    assert "sede" in retrieved_prog.tables
+
+    retrieved_fac = linker.retrieve("estudiantes por facultad")
+    assert "facultad" in retrieved_fac.tables
+    assert "sede" in retrieved_fac.tables
+
+    # 4. Ejecución end-to-end
+    engine = NL2SQLEngine()
+    q = "asignaturas reprobadas en musica en 2026-1"
+    res = engine.process_question(q, skip_clarification=True, synthesize_answer=False)
+
+    assert "pre242" in res.sql.lower()
+    assert "pre213" not in res.sql.lower()
+    assert "/*" not in res.sql
+    assert "--" not in res.sql
+    assert "sede" in res.sql.lower()
+    assert "facultad" in res.sql.lower()
+    assert "programa" in res.sql.lower()
+    assert res.row_count >= 1
+    assert any("artes" in str(r).lower() or "bogotá" in str(r).lower() for r in res.rows)
+
+
+
 
 
 

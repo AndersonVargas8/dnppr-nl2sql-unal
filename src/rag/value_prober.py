@@ -262,6 +262,58 @@ class DatabaseValueProber:
         "obtener",
         "traer",
         "trae",
+        "reprobadas",
+        "reprobada",
+        "reprobados",
+        "reprobado",
+        "reprobar",
+        "reprobaron",
+        "reprobacion",
+        "reprobaciones",
+        "perdidas",
+        "perdida",
+        "perdidos",
+        "perdido",
+        "perder",
+        "perdieron",
+        "aprobadas",
+        "aprobada",
+        "aprobados",
+        "aprobado",
+        "aprobar",
+        "aprobaron",
+        "aprobacion",
+        "aprobaciones",
+        "canceladas",
+        "cancelada",
+        "cancelados",
+        "cancelado",
+        "cancelar",
+        "cancelaron",
+        "cancelacion",
+        "cancelaciones",
+        "inscritas",
+        "inscrita",
+        "inscritos",
+        "inscrito",
+        "inscribir",
+        "inscribieron",
+        "inscripcion",
+        "inscripciones",
+        "cursadas",
+        "cursada",
+        "cursados",
+        "cursado",
+        "cursar",
+        "cursaron",
+        "vistas",
+        "vista",
+        "vistos",
+        "visto",
+        "calificacion",
+        "calificaciones",
+        "nota",
+        "notas",
     }
 
     SEDE_TOKENS: Dict[str, str] = {
@@ -855,10 +907,20 @@ class DatabaseValueProber:
         if bool(candidate_tokens):
             programas = self._get_programas_catalog()
             scored_progs: List[Tuple[float, float, Dict[str, Any]]] = []
+
+            # Generar n-gramas (1..3) para detectar programas de una o varias palabras (ej. 'Música')
+            tokens_to_scan = program_tokens if program_tokens else candidate_tokens
+            ngrams = []
+            n_tok = len(tokens_to_scan)
+            for n in range(1, min(4, n_tok + 1)):
+                for i in range(n_tok - n + 1):
+                    ngrams.append(tokens_to_scan[i : i + n])
+
             for p in programas:
                 s1 = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
                 s2 = self._compute_fuzzy_score(program_tokens, p["_norm_name"]) if program_tokens else 0.0
-                base_score = max(s1, s2)
+                s3 = max((self._compute_fuzzy_score(ng, p["_norm_name"]) for ng in ngrams), default=0.0)
+                base_score = max(s1, s2, s3)
                 if base_score >= 70.0:
                     # Ordenamiento secundario: priorizar fuertemente coincidencia de sede real y Pregrado por defecto
                     rank_boost = base_score
@@ -1241,8 +1303,17 @@ class DatabaseValueProber:
 
         programas = self._get_programas_catalog()
         scored_progs: List[Tuple[float, float, Dict[str, Any]]] = []
+
+        ngrams = []
+        n_tok = len(candidate_tokens)
+        for n in range(1, min(4, n_tok + 1)):
+            for i in range(n_tok - n + 1):
+                ngrams.append(candidate_tokens[i : i + n])
+
         for p in programas:
-            base_score = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
+            s1 = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
+            s3 = max((self._compute_fuzzy_score(ng, p["_norm_name"]) for ng in ngrams), default=0.0)
+            base_score = max(s1, s3)
             if base_score >= 70.0:
                 rank_boost = base_score
                 if detected_sede and p.get("sede") == detected_sede:

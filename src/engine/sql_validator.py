@@ -169,7 +169,20 @@ class ASTSQLValidator:
                 root_node="None",
             )
 
-        # 0. Verificación temprana de marcadores o placeholders sin resolver tipo <[A-Z0-9_]+> o <...>
+        # 0a. Rechazo estricto de comentarios SQL (-- o /* ... */)
+        if re.search(r"--|/\*", clean_sql):
+            return ValidationResult(
+                is_valid=False,
+                sanitized_sql=None,
+                error_type="SQL_COMMENTS_NOT_ALLOWED",
+                error_message=(
+                    "Está estrictamente prohibido incluir comentarios SQL (-- o /* ... */) en la consulta generada. "
+                    "Genera únicamente código SQL ejecutable sin comentarios explicativos ni notas."
+                ),
+                root_node="CommentDetected",
+            )
+
+        # 0b. Verificación temprana de marcadores o placeholders sin resolver tipo <[A-Z0-9_]+> o <...>
         if re.search(r"<[A-Za-z0-9_]+>|<\.\.\.>", clean_sql):
             return ValidationResult(
                 is_valid=False,
@@ -653,6 +666,99 @@ class ASTSQLValidator:
                         ),
                         root_node=root_name,
                     )
+
+        # 5h. Regla AST de Contexto Institucional Obligatorio (MISSING_INSTITUTIONAL_CONTEXT):
+        # Verifica mediante el AST qué tablas institucionales aparecen en la cláusula WHERE:
+        # - Si se filtra por programa (p.* o programa_id), exige proyectar y agrupar por s.sede, f.facultad y p.programa.
+        # - Si se filtra por facultad (f.* o facultad_id), exige proyectar y agrupar por s.sede y f.facultad.
+        # - Si se filtra por sede (s.* o sede_id), exige proyectar y agrupar por s.sede.
+        for where_node in root_expr.find_all(exp.Where):
+            filters_programa = False
+            filters_facultad = False
+            filters_sede = False
+
+            for col in where_node.find_all(exp.Column):
+                col_name_low = col.name.lower()
+                col_tbl_low = col.table.lower() if col.table else ""
+                real_t = alias_to_table.get(col_tbl_low, col_tbl_low)
+
+                if real_t == "programa" or col_name_low in ("programa_id", "cod_programa"):
+                    filters_programa = True
+                elif real_t == "facultad" or col_name_low in ("facultad_id", "cod_facultad"):
+                    filters_facultad = True
+                elif real_t == "sede" or col_name_low in ("sede_id", "cod_sede"):
+                    filters_sede = True
+
+            if not (filters_programa or filters_facultad or filters_sede):
+                continue
+
+            # Inspeccionar SELECT
+            select_has_programa = False
+            select_has_facultad = False
+            select_has_sede = False
+
+            for s in root_expr.selects:
+                for col in s.find_all(exp.Column):
+                    col_name_low = col.name.lower()
+                    col_tbl_low = col.table.lower() if col.table else ""
+                    real_t = alias_to_table.get(col_tbl_low, col_tbl_low)
+
+                    if (real_t == "programa" and col_name_low in ("programa", "cod_programa")) or col_name_low == "programa":
+                        select_has_programa = True
+                    elif (real_t == "facultad" and col_name_low in ("facultad", "cod_facultad")) or col_name_low == "facultad":
+                        select_has_facultad = True
+                    elif (real_t == "sede" and col_name_low in ("sede", "cod_sede")) or col_name_low == "sede":
+                        select_has_sede = True
+
+            # Inspeccionar GROUP BY si la consulta tiene agregaciones
+            has_aggregation = bool(list(root_expr.find_all(self.AGGREGATE_NODE_TYPES)))
+            group_has_programa = not has_aggregation
+            group_has_facultad = not has_aggregation
+            group_has_sede = not has_aggregation
+
+            if has_aggregation:
+                group_node = root_expr.find(exp.Group)
+                if group_node:
+                    for g in group_node.expressions:
+                        for col in g.find_all(exp.Column):
+                            col_name_low = col.name.lower()
+                            col_tbl_low = col.table.lower() if col.table else ""
+                            real_t = alias_to_table.get(col_tbl_low, col_tbl_low)
+
+                            if (real_t == "programa" and col_name_low in ("programa", "id", "cod_programa")) or col_name_low == "programa":
+                                group_has_programa = True
+                            elif (real_t == "facultad" and col_name_low in ("facultad", "id", "cod_facultad")) or col_name_low == "facultad":
+                                group_has_facultad = True
+                            elif (real_t == "sede" and col_name_low in ("sede", "id", "cod_sede")) or col_name_low == "sede":
+                                group_has_sede = True
+
+            missing_context = False
+            ref_set = set(referenced_tables)
+            if filters_programa:
+                tables_ok = {"programa", "facultad", "sede"}.issubset(ref_set)
+                if not (tables_ok and select_has_programa and select_has_facultad and select_has_sede and group_has_programa and group_has_facultad and group_has_sede):
+                    missing_context = True
+            elif filters_facultad:
+                tables_ok = {"facultad", "sede"}.issubset(ref_set)
+                if not (tables_ok and select_has_facultad and select_has_sede and group_has_facultad and group_has_sede):
+                    missing_context = True
+            elif filters_sede:
+                tables_ok = "sede" in ref_set
+                if not (tables_ok and select_has_sede and group_has_sede):
+                    missing_context = True
+
+            if missing_context:
+                return ValidationResult(
+                    is_valid=False,
+                    sanitized_sql=None,
+                    error_type="MISSING_INSTITUTIONAL_CONTEXT",
+                    error_message=(
+                        "Regla institucional obligatoria: al filtrar por programa debes proyectar y agrupar "
+                        "por s.sede, f.facultad y p.programa; al filtrar por facultad debes proyectar s.sede y f.facultad; "
+                        "al filtrar por sede debes proyectar s.sede."
+                    ),
+                    root_node=root_name,
+                )
 
         # 6. Protección de Cardinalidad: inyectar .limit(500) si no tiene LIMIT y no es agregación pura sin GROUP BY
         if root_expr.args.get("limit") is None and not self._is_pure_aggregation_without_groupby(root_expr):

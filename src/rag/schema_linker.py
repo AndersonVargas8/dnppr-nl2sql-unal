@@ -256,13 +256,17 @@ class GraphSchemaLinker:
                     active_nodes.add(hierarchical_bridge)
                     bridge_nodes.append(hierarchical_bridge)
 
-        # Regla estructural 1b: Expansión automática de tablas catálogo padre directas de `programa`.
-        # Si `programa` está activo, forzar inclusión de `nivel`, `facultad` y `sede`.
+        # Regla estructural 1b: Expansión ascendente obligatoria de jerarquía institucional.
+        # Si `programa` está activo, forzar inclusión de `facultad` y `sede` (y `nivel`).
         if "programa" in active_nodes:
             for parent_cat in ("nivel", "facultad", "sede"):
                 if parent_cat not in active_nodes:
                     active_nodes.add(parent_cat)
                     bridge_nodes.append(parent_cat)
+        # Si `facultad` está activa, forzar inclusión de `sede`.
+        if "facultad" in active_nodes and "sede" not in active_nodes:
+            active_nodes.add("sede")
+            bridge_nodes.append("sede")
 
         # Regla estructural 2: Si `subacceso` está activo y se consulta por macro-modalidad PAES/PEAMA/PAET,
         # asegurar que `tipo_subacceso` esté presente en el subgrafo.
@@ -386,13 +390,17 @@ class GraphSchemaLinker:
                     if test_nodes and nx.is_connected(self.graph.subgraph(test_nodes)):
                         active_nodes.remove(bnode)
 
-        # Garantía incondicional de inclusión de catálogos padre de `programa`
+        # Garantía incondicional de inclusión de catálogos padre de `programa` y expansión ascendente
         if "programa" in active_nodes:
             for parent_cat in ("nivel", "facultad", "sede"):
                 if parent_cat not in active_nodes:
                     active_nodes.add(parent_cat)
                     if parent_cat not in bridge_nodes:
                         bridge_nodes.append(parent_cat)
+        if "facultad" in active_nodes and "sede" not in active_nodes:
+            active_nodes.add("sede")
+            if "sede" not in bridge_nodes:
+                bridge_nodes.append("sede")
 
         # Ordenar las tablas finales preservando primero semillas y luego puentes
         final_tables: List[str] = []
