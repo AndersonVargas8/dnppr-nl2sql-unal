@@ -7,6 +7,7 @@ Resuelve discrepancias léxicas entre el lenguaje natural informal del usuario
 
 import re
 import unicodedata
+from datetime import datetime
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -274,7 +275,33 @@ class DatabaseValueProber:
     def __init__(self, db_executor: Optional[MariaDBReadOnlyExecutor] = None) -> None:
         self.db_executor = db_executor or MariaDBReadOnlyExecutor()
         self._catalog_cache: Dict[str, List[Dict[str, Any]]] = {}
+        self._cached_latest_period: Optional[str] = None
         self.preload_all_catalogs()
+
+    def get_latest_db_period(self, db_executor: Optional[MariaDBReadOnlyExecutor] = None) -> str:
+        """
+        Consulta el periodo más reciente cargado en MariaDB (cacheado en memoria).
+        Ejecuta `SELECT MAX(periodo) AS max_p FROM matricula WHERE periodo REGEXP '^[0-9]{4}-[12]S$'`.
+        """
+        if getattr(self, "_cached_latest_period", None):
+            return self._cached_latest_period
+
+        executor = db_executor or self.db_executor
+        if not executor:
+            return "2026-2S"
+
+        try:
+            _, rows = executor.execute_query(
+                "SELECT MAX(periodo) AS max_p FROM matricula WHERE periodo REGEXP '^[0-9]{4}-[12]S$'"
+            )
+            if rows and rows[0].get("max_p"):
+                self._cached_latest_period = str(rows[0]["max_p"]).strip()
+                return self._cached_latest_period
+        except Exception:
+            pass
+
+        self._cached_latest_period = "2026-2S"
+        return self._cached_latest_period
 
     @classmethod
     def normalize_period_expressions(cls, text: str) -> str:
@@ -949,6 +976,157 @@ class DatabaseValueProber:
 
         return prompt_block, matches_list, clarification_payload, detected_tables
 
+    def detect_temporal_ambiguities(self, question: str) -> Optional[ClarificationPayload]:
+        """
+        Detecta expresiones temporales relativas ('últimos N años', 'último año', 'periodo actual', 'actualmente')
+        y evalúa si existe discrepancia entre la ventana del año calendario del sistema (datetime.now().year)
+        y la ventana del último año consolidado en MariaDB (latest_year).
+        Si ambos rangos difieren, retorna un ClarificationPayload con opciones explícitas reformuladas.
+        """
+        if not question:
+            return None
+
+        # Patrones de expresiones relativas
+        match_n_years = re.search(r"\b(?:en\s+)?(?:los\s+)?[uú]ltimos?\s+(\d+)\s+a[ñn]os?\b", question, re.IGNORECASE)
+        match_one_year = re.search(r"\b(?:en\s+)?(?:el\s+)?[uú]ltimo\s+a[ñn]o\b", question, re.IGNORECASE)
+        match_current = re.search(r"\b(?:en\s+el\s+)?periodo\s+actual\b|\ba[ñn]o\s+actual\b|\bactualmente\b", question, re.IGNORECASE)
+
+        if not (match_n_years or match_one_year or match_current):
+            return None
+
+        current_cal_year = datetime.now().year
+        latest_db_period = self.get_latest_db_period()
+        latest_db_year = (
+            int(latest_db_period[:4])
+            if len(latest_db_period) >= 4 and latest_db_period[:4].isdigit()
+            else current_cal_year
+        )
+
+        # En el dominio institucional, si el año más reciente de la BD coincide con el año en curso
+        # del sistema (ej. 2026), el último año consolidado cerrado es el año anterior (2025).
+        latest_consolidated_year = (latest_db_year - 1) if latest_db_year >= current_cal_year else latest_db_year
+
+        options: List[ClarificationOption] = []
+        clean_q = question.strip().rstrip("?¿. \n")
+
+        if match_n_years:
+            n = int(match_n_years.group(1))
+            db_end_year = latest_consolidated_year
+            db_start_year = db_end_year - n + 1
+            cal_end_year = current_cal_year
+            cal_start_year = cal_end_year - n + 1
+
+            if (db_start_year, db_end_year) != (cal_start_year, cal_end_year):
+                rephrased_db = question[:match_n_years.start()] + f"entre {db_start_year} y {db_end_year}" + question[match_n_years.end():]
+                rephrased_cal = question[:match_n_years.start()] + f"entre {cal_start_year} y {cal_end_year}" + question[match_n_years.end():]
+                rephrased_db = re.sub(r"\s+", " ", rephrased_db).strip()
+                rephrased_cal = re.sub(r"\s+", " ", rephrased_cal).strip()
+
+                options.append(
+                    ClarificationOption(
+                        label=f"Años consolidados en base de datos ({db_start_year} a {db_end_year})",
+                        code=f"{db_start_year}-{db_end_year}",
+                        entity_id=f"{db_start_year}-{db_end_year}",
+                        entity_type="temporal",
+                        entity_name=f"{db_start_year}-{db_end_year}",
+                        is_none_of_above=False,
+                        rephrased_question=rephrased_db,
+                    )
+                )
+                options.append(
+                    ClarificationOption(
+                        label=f"Años calendario del sistema ({cal_start_year} a {cal_end_year})",
+                        code=f"{cal_start_year}-{cal_end_year}",
+                        entity_id=f"{cal_start_year}-{cal_end_year}",
+                        entity_type="temporal",
+                        entity_name=f"{cal_start_year}-{cal_end_year}",
+                        is_none_of_above=False,
+                        rephrased_question=rephrased_cal,
+                    )
+                )
+        elif match_one_year:
+            db_year = latest_consolidated_year
+            cal_year = current_cal_year
+            if db_year != cal_year:
+                rephrased_db = question[:match_one_year.start()] + f"en {db_year}" + question[match_one_year.end():]
+                rephrased_cal = question[:match_one_year.start()] + f"en {cal_year}" + question[match_one_year.end():]
+                rephrased_db = re.sub(r"\s+", " ", rephrased_db).strip()
+                rephrased_cal = re.sub(r"\s+", " ", rephrased_cal).strip()
+
+                options.append(
+                    ClarificationOption(
+                        label=f"Último año consolidado en base de datos ({db_year})",
+                        code=str(db_year),
+                        entity_id=str(db_year),
+                        entity_type="temporal",
+                        entity_name=str(db_year),
+                        is_none_of_above=False,
+                        rephrased_question=rephrased_db,
+                    )
+                )
+                options.append(
+                    ClarificationOption(
+                        label=f"Año calendario del sistema ({cal_year})",
+                        code=str(cal_year),
+                        entity_id=str(cal_year),
+                        entity_type="temporal",
+                        entity_name=str(cal_year),
+                        is_none_of_above=False,
+                        rephrased_question=rephrased_cal,
+                    )
+                )
+        elif match_current:
+            db_period = latest_db_period
+            prev_consolidated = f"{latest_consolidated_year}-2S"
+            rephrased_latest = question[:match_current.start()] + f"en el periodo {db_period}" + question[match_current.end():]
+            rephrased_prev = question[:match_current.start()] + f"en el periodo {prev_consolidated}" + question[match_current.end():]
+            rephrased_latest = re.sub(r"\s+", " ", rephrased_latest).strip()
+            rephrased_prev = re.sub(r"\s+", " ", rephrased_prev).strip()
+
+            options.append(
+                ClarificationOption(
+                    label=f"Periodo más reciente en base de datos ({db_period})",
+                    code=db_period,
+                    entity_id=db_period,
+                    entity_type="temporal",
+                    entity_name=db_period,
+                    is_none_of_above=False,
+                    rephrased_question=rephrased_latest,
+                )
+            )
+            options.append(
+                ClarificationOption(
+                    label=f"Último periodo consolidado ({prev_consolidated})",
+                    code=prev_consolidated,
+                    entity_id=prev_consolidated,
+                    entity_type="temporal",
+                    entity_name=prev_consolidated,
+                    is_none_of_above=False,
+                    rephrased_question=rephrased_prev,
+                )
+            )
+
+        if len(options) >= 2:
+            options.append(
+                ClarificationOption(
+                    label="Ninguna de las anteriores",
+                    code=None,
+                    entity_id=None,
+                    entity_type="none",
+                    entity_name=None,
+                    is_none_of_above=True,
+                    rephrased_question=f"{clean_q} (sin filtro temporal específico)",
+                )
+            )
+            return ClarificationPayload(
+                message="Tu consulta hace referencia a una ventana temporal relativa. ¿Qué rango de años deseas consultar?",
+                entity_type="temporal",
+                original_question=question,
+                options=options,
+            )
+
+        return None
+
     def detect_ambiguities(
         self,
         question: str,
@@ -963,6 +1141,10 @@ class DatabaseValueProber:
         - Si existe exactamente 1 programa único en toda la base de datos coincidente con la consulta
           (ej. 'nutricion y dietetica'), retorna None (inyectando su ID directamente sin necesidad de preguntar).
         """
+        # 1. Detección temprana de ambigüedad temporal relativa
+        temporal_clarif = self.detect_temporal_ambiguities(question)
+        if temporal_clarif is not None:
+            return temporal_clarif
         detected_sede_record = self.detect_sede_record(question)
         detected_sede = detected_sede_record["sede"] if detected_sede_record else None
         candidate_tokens, _, mentions_posgrado = self.extract_candidate_info(question)

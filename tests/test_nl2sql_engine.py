@@ -306,6 +306,58 @@ def test_7_fk_smart_diagnosis_and_nivel_expansion():
     assert "sede" in retrieved.tables
 
 
+def test_8_relative_temporal_clarification_and_execution():
+    """
+    Verifica que:
+    1. DatabaseValueProber y NL2SQLEngine detecten expresiones relativas ('últimos 2 años')
+       y retornen needs_clarification=True con las opciones calculadas entre año consolidado en BD
+       (2024 a 2025) y año calendario del sistema (2025 a 2026).
+    2. ASTSQLValidator rechace el uso de YEAR(...) sobre columnas de periodo/grado/apertura/convocatoria.
+    3. Al confirmar la opción 1 ('2024 a 2025'), el motor resuelva el contexto, use LEFT(..., 4)
+       y devuelva los conteos reales consolidados desde MariaDB.
+    """
+    from src.engine.nl2sql_engine import NL2SQLEngine
+    from src.engine.sql_validator import ASTSQLValidator
+
+    # 1. Verificación de rechazo de YEAR(...) en ASTSQLValidator
+    validator = ASTSQLValidator()
+    bad_year_res = validator.validate("SELECT YEAR(e.periodo_grado) FROM egreso AS e")
+    assert not bad_year_res.is_valid
+    assert bad_year_res.error_type == "SCHEMA_MISMATCH"
+    assert "NUNCA uses YEAR" in bad_year_res.error_message
+    assert "LEFT" in bad_year_res.error_message
+
+    # 2. Desambiguación temporal interactiva (Turno 1)
+    engine = NL2SQLEngine()
+    user_id = "test_analyst_temporal"
+    q_rel = "graduados en los ultimos 2 años en toda la universidad, desagregado por año"
+
+    resp1 = engine.process_question(q_rel, user_id=user_id, synthesize_answer=False, skip_clarification=False)
+    assert resp1.needs_clarification is True
+    assert resp1.clarification is not None
+    assert "Tu consulta hace referencia a una ventana temporal relativa" in resp1.clarification.message
+    assert len(resp1.clarification.options) == 3
+
+    opt_db = resp1.clarification.options[0]
+    opt_cal = resp1.clarification.options[1]
+    opt_none = resp1.clarification.options[2]
+
+    assert "2024 a 2025" in opt_db.label
+    assert "entre 2024 y 2025" in opt_db.rephrased_question
+    assert "2025 a 2026" in opt_cal.label
+    assert "entre 2025 y 2026" in opt_cal.rephrased_question
+    assert opt_none.is_none_of_above is True
+
+    # 3. Confirmación de opción 1 (Turno 2)
+    resp2 = engine.process_question("1", user_id=user_id, synthesize_answer=False)
+    assert resp2.needs_clarification is False
+    assert "LEFT(" in resp2.sql
+    assert "YEAR(" not in resp2.sql
+    assert resp2.row_count >= 1
+    assert any(row.get("anio") in ("2024", "2025") for row in resp2.rows)
+
+
+
 
 
 

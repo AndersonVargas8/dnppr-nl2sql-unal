@@ -266,6 +266,21 @@ WHERE m.periodo LIKE '2024-2S%'
 GROUP BY n.nivel
 ORDER BY total_matriculados DESC;
 ```
+
+Ejemplo 15 (Graduados entre un rango de años en toda la universidad, desagregado por año):
+Pregunta: graduados entre 2024 y 2025 en toda la universidad, desagregado por año
+SQL:
+```sql
+SELECT
+  LEFT(e.periodo_grado, 4) AS anio,
+  COUNT(DISTINCT e.id) AS total_graduados
+FROM egreso AS e
+WHERE e.periodo_grado IS NOT NULL
+  AND e.periodo_grado != ''
+  AND LEFT(e.periodo_grado, 4) BETWEEN '2024' AND '2025'
+GROUP BY LEFT(e.periodo_grado, 4)
+ORDER BY anio ASC;
+```
 """.strip()
 
 
@@ -665,8 +680,31 @@ class NL2SQLEngine:
                     }
                     return orig_q, True, forced_info
 
-                # ¿El usuario ingresó un código específico (ej. "PRE211", "POS444", "201")?
+                # ¿El usuario ingresó un código específico (ej. "PRE211", "POS444", "201") o texto de opción?
                 if clarif and hasattr(clarif, "options"):
+                    for opt in clarif.options:
+                        if opt.rephrased_question and (
+                            opt.rephrased_question.strip().lower() == clean_in
+                            or (len(clean_in) > 10 and clean_in in opt.rephrased_question.strip().lower())
+                        ):
+                            self.conversation_memory.pop(user_id, None)
+                            if opt.is_none_of_above:
+                                forced_info = {
+                                    "is_none_of_above": True,
+                                    "entity_type": getattr(clarif, "entity_type", "programa"),
+                                }
+                                return orig_q, True, forced_info
+                            else:
+                                forced_info = {
+                                    "is_none_of_above": False,
+                                    "code": opt.code,
+                                    "entity_type": opt.entity_type or "programa",
+                                    "entity_name": opt.entity_name,
+                                    "level": opt.level,
+                                    "sede": opt.sede,
+                                }
+                                return opt.rephrased_question, True, forced_info
+
                     for opt in clarif.options:
                         if opt.code and opt.code.lower() in clean_in:
                             self.conversation_memory.pop(user_id, None)
@@ -749,7 +787,6 @@ class NL2SQLEngine:
             skip_clarification=skip_clarification,
         )
         clean_question = self._normalize_period_expressions(resolved_question.strip())
-        clean_question = self._normalize_relative_temporal_expressions(clean_question)
 
         # Paso 1: Vinculación Semántica y Reparación de Conectividad en Grafo
         t_sl_start = time.perf_counter()
@@ -807,7 +844,7 @@ class NL2SQLEngine:
                     f"(ej. `p.programa LIKE '%nutricion%'`) o no agregues restricciones de {etype}."
                 )
                 probed_values_context = (probed_values_context + "\n" + none_rule).strip()
-            elif forced_info.get("code"):
+            elif forced_info.get("code") and forced_info.get("entity_type") != "temporal":
                 code = forced_info["code"]
                 etype = forced_info.get("entity_type", "programa")
                 ename = forced_info.get("entity_name", "")
@@ -828,6 +865,19 @@ class NL2SQLEngine:
                 probed_matches.append(f"{etype} (confirmado): {ename} (id='{code}')")
                 if etype not in extra_tables_needed and etype not in retrieved_tables:
                     extra_tables_needed.append(etype)
+            elif forced_info.get("entity_type") == "temporal":
+                temporal_range = forced_info.get("code", "")
+                confirmed_rule = (
+                    f"-- RANGO TEMPORAL CONFIRMADO POR EL USUARIO EN DESAMBIGUACIÓN:\n"
+                    f"-- El usuario confirmó el rango de años '{temporal_range}'.\n"
+                    f"-- Para filtrar o agrupar por año sobre columnas de periodo VARCHAR (como periodo_grado, periodo, apertura), "
+                    f"usa OBLIGATORIAMENTE `LEFT(columna, 4)` sobre dicho rango (ej. `LEFT(e.periodo_grado, 4) BETWEEN '...' AND '...'`)."
+                )
+                if probed_values_context:
+                    probed_values_context = confirmed_rule + "\n" + probed_values_context
+                else:
+                    probed_values_context = "-- VALORES REALES ENCONTRADOS EN LA BASE DE DATOS:\n" + confirmed_rule
+                probed_matches.append(f"temporal (confirmado): {temporal_range}")
 
         if extra_tables_needed:
             all_tables = list(dict.fromkeys(retrieved_tables + extra_tables_needed))
@@ -882,6 +932,10 @@ class NL2SQLEngine:
                 needs_clarification=True,
                 clarification=clarification_payload,
             )
+
+        # Si no hubo ambigüedad interactiva (o skip_clarification=True), aplicar
+        # la normalización temporal relativa si la consulta aún contiene expresiones relativas.
+        clean_question = self._normalize_relative_temporal_expressions(clean_question)
 
         attempts_trace: List[AttemptTrace] = []
         final_sql: str = ""

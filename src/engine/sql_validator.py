@@ -559,12 +559,20 @@ class ASTSQLValidator:
         # NUNCA usar YEAR(columna) sobre columnas de periodo ('YYYY-1S'/'YYYY-2S' VARCHAR).
         # En MariaDB/MySQL, YEAR() retorna NULL sobre strings no conformes a DATE.
         # Debe usarse obligatoriamente LEFT(columna, 4) para extraer o agrupar por año.
-        year_nodes = list(root_expr.find_all(exp.Year)) + [
-            a for a in root_expr.find_all(exp.Anonymous) if a.name.lower() == "year"
-        ]
+        year_nodes = (
+            list(root_expr.find_all(exp.Year))
+            + [a for a in root_expr.find_all(exp.Anonymous) if a.name.lower() == "year"]
+            + list(root_expr.find_all(exp.Extract))
+        )
         for year_func in year_nodes:
             for col in year_func.find_all(exp.Column):
-                if col.name.lower() in period_cols:
+                col_name_low = col.name.lower()
+                if (
+                    col_name_low in period_cols
+                    or "periodo" in col_name_low
+                    or "apertura" in col_name_low
+                    or "convocatoria" in col_name_low
+                ):
                     return ValidationResult(
                         is_valid=False,
                         sanitized_sql=None,
@@ -572,7 +580,7 @@ class ASTSQLValidator:
                         error_message=(
                             f"La columna '{col.name}' es de tipo VARCHAR ('YYYY-1S'/'YYYY-2S'). "
                             f"NUNCA uses YEAR({col.sql(dialect='mysql')}). Usa obligatoriamente "
-                            f"LEFT({col.sql(dialect='mysql')}, 4) para extraer o agrupar por año."
+                            f"LEFT({col.sql(dialect='mysql')}, 4) para extraer, filtrar o agrupar por año."
                         ),
                         root_node=root_name,
                     )
