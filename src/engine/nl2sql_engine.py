@@ -281,6 +281,30 @@ WHERE e.periodo_grado IS NOT NULL
 GROUP BY LEFT(e.periodo_grado, 4)
 ORDER BY anio ASC;
 ```
+
+Ejemplo 16 (Lista anonimizada de egresados de una carrera en un periodo con métricas académicas):
+Pregunta: lista de egresados de ingenieria de sistemas en 2024-2 con papa y numero de matriculas
+Valores encontrados en BD:
+-- Catálogo `programa` (coincidencias cercanas):
+--   id='PRE2372', programa='Ingeniería  De Sistemas Y Computación', nivel='Pregrado', sede='Sede Bogotá'
+--   id='PRE355', programa='Ingeniería De Sistemas E Informática', nivel='Pregrado', sede='Sede Medellín'
+SQL:
+```sql
+SELECT
+  ha.id AS historia_academica_id,
+  p.programa AS nombre_programa,
+  ha.papa,
+  COUNT(DISTINCT m.id) AS numero_matriculas
+FROM egreso AS e
+JOIN historia_academica AS ha ON e.historia_academica_id = ha.id
+JOIN programa AS p ON ha.programa_id = p.id
+LEFT JOIN matricula AS m ON ha.id = m.historia_academica_id
+WHERE p.id = 'PRE2372'
+  AND e.periodo_grado LIKE '2024-2S%'
+GROUP BY ha.id, p.programa, ha.papa
+ORDER BY ha.papa DESC
+LIMIT 500;
+```
 """.strip()
 
 
@@ -332,8 +356,12 @@ class NL2SQLEngine:
             "para MariaDB usando EXCLUSIVAMENTE las tablas y columnas definidas en el esquema DDL provisto.\n\n"
             "REGLAS ESTRICTAS DE SINTAXIS, VALUE GROUNDING Y NEGOCIO:\n"
             "1. Responde ÚNICAMENTE con el código SQL dentro de un bloque ```sql ... ``` sin explicaciones.\n"
-            "2. NUNCA inventes tablas ni columnas que no estén en el DDL. NUNCA uses las columnas eliminadas "
-            "por privacidad (`documento`, `dni_director`, `dni_codirector`, `nombres`).\n"
+            "2. POLÍTICA DE PRIVACIDAD POR DISEÑO (CERO PII): NUNCA inventes tablas ni columnas que no estén en el DDL. "
+            "ESTÁ TERMINANTEMENTE PROHIBIDO usar columnas de datos personales eliminadas del esquema ('documento', 'nombres', "
+            "'apellido1', 'apellido2', 'correo_institucional', 'correo_personal', 'telefono', 'dni_director'). "
+            "NUNCA hagas JOIN con la tabla 'persona' para obtener nombres ni proyectes nombres de personas. "
+            "Si el usuario pide una lista o detalle de estudiantes o egresados, proyecta SIEMPRE el identificador anónimo "
+            "'ha.id AS historia_academica_id' (o 'e.id AS egreso_id'), NUNCA nombres ni apellidos.\n"
             "3. VALUE GROUNDING ESTRICTO: Para cualquier columna que tenga valores categóricos listados en los "
             "comentarios del DDL (como `historia_academica.estado`, `sede.sede`, `nivel.nivel`, `nivel.tipo_nivel`, "
             "`subacceso.subtipo_subacceso`, `tipo_subacceso.tipo_subacceso`, `estado_academico.estado`), debes usar "
@@ -433,7 +461,16 @@ class NL2SQLEngine:
             "NO es una columna de texto en la tabla programa (la columna 'programa.nivel' NO existe). Para filtrar o agrupar por "
             "nivel de formación, une OBLIGATORIAMENTE con la tabla nivel: `JOIN nivel AS n ON p.nivel_id = n.id` y utiliza la columna "
             "`n.nivel` (ej. `n.nivel = 'Pregrado'`, `n.nivel = 'Posgrado'` o `GROUP BY n.nivel`). Si se consulta un tipo específico "
-            "de posgrado (Maestría, Doctorado, Especialización), usa `n.tipo_nivel`."
+            "de posgrado (Maestría, Doctorado, Especialización), usa `n.tipo_nivel`.\n"
+            "18. REGLA DE LISTADOS Y DETALLES ANONIMIZADOS (CERO PII):\n"
+            "    - NUNCA incluyas 'nombres', 'apellidos', 'documento', 'email', 'telefono' ni columnas de datos personales identificables. "
+            "NUNCA unas la tabla 'persona' a menos que la consulta pida explícitamente una dimensión demográfica permitida como "
+            "género ('pe.genero_id') o estrato ('pe.estrato_id').\n"
+            "    - LISTA O DETALLE POR ESTUDIANTE / EGRESADO: Cuando el usuario pida una 'lista', 'listado' o 'detalle' de estudiantes "
+            "o egresados (por ejemplo, con su PAPA o número de matrículas), identifica cada fila OBLIGATORIAMENTE mediante su llave subrogada "
+            "anónima ('ha.id AS historia_academica_id' o 'e.id AS egreso_id'). NUNCA intentes proyectar nombres ni inventes columnas PII. "
+            "Calcula las agregaciones por estudiante (ej. 'COUNT(DISTINCT m.id) AS numero_matriculas') y agrupa por 'ha.id' "
+            "(junto con las columnas no agregadas proyectadas, como 'p.programa', 'ha.papa')."
         )
 
         prompt_parts = [

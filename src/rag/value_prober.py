@@ -245,6 +245,23 @@ class DatabaseValueProber:
         "desagregada",
         "desagregados",
         "desagregadas",
+        "lista",
+        "listas",
+        "listado",
+        "listados",
+        "listar",
+        "detalle",
+        "detalles",
+        "registro",
+        "registros",
+        "muestra",
+        "muestrame",
+        "muéstrame",
+        "dame",
+        "ver",
+        "obtener",
+        "traer",
+        "trae",
     }
 
     SEDE_TOKENS: Dict[str, str] = {

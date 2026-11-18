@@ -357,6 +357,35 @@ def test_8_relative_temporal_clarification_and_execution():
     assert any(row.get("anio") in ("2024", "2025") for row in resp2.rows)
 
 
+def test_9_pii_violation_error_message_and_anonymized_listing():
+    """
+    Verifica que:
+    1. ASTSQLValidator rechace 'nombres', 'documento', etc., con el mensaje enriquecido
+       que orienta a usar 'ha.id AS historia_academica_id' en listados.
+    2. Una consulta de listado detallado anonimizado ('lista de egresados de ingenieria de sistemas...')
+       genere SQL sin PII proyectando 'ha.id' y recupere filas reales de MariaDB.
+    """
+    from src.engine.nl2sql_engine import NL2SQLEngine
+    from src.engine.sql_validator import ASTSQLValidator
+
+    validator = ASTSQLValidator()
+    pii_res = validator.validate("SELECT p.nombres, p.documento FROM persona AS p")
+    assert not pii_res.is_valid
+    assert pii_res.error_type == "PII_VIOLATION"
+    assert "Si la consulta pide una LISTA o DETALLE" in pii_res.error_message
+    assert "ha.id AS historia_academica_id" in pii_res.error_message
+
+    # Consulta de listado sin PII
+    engine = NL2SQLEngine()
+    q = "lista de egresados de ingenieria de sistemas en 2024-2 con papa y numero de matriculas"
+    resp = engine.process_question(q, skip_clarification=True, synthesize_answer=False)
+    assert resp.row_count >= 1
+    assert "nombres" not in resp.sql.lower()
+    assert "ha.id" in resp.sql or "historia_academica_id" in resp.sql
+    assert any("historia_academica_id" in row for row in resp.rows)
+
+
+
 
 
 

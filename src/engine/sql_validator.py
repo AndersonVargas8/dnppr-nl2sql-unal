@@ -302,9 +302,12 @@ class ASTSQLValidator:
                     error_type="PII_VIOLATION",
                     error_message=(
                         f"Violación de Privacidad (Privacy-by-Design): La columna '{col_name}' "
-                        "corresponde a un dato personal identificable (PII) eliminado del esquema. "
-                        "Para conteo de estudiantes únicos utilice COUNT(DISTINCT historia_academica_id) "
-                        "o COUNT(DISTINCT persona_id)."
+                        "es un dato personal identificable (PII) prohibido y eliminado del esquema. "
+                        "NUNCA proyectes nombres, apellidos, documentos ni correos, ni hagas JOIN con la tabla 'persona' para obtener nombres. "
+                        "Si la consulta pide un CONTEO, usa COUNT(DISTINCT historia_academica_id). "
+                        "Si la consulta pide una LISTA o DETALLE por estudiante/egresado, proyecta exclusivamente el identificador interno "
+                        "anónimo 'ha.id AS historia_academica_id' (o 'e.id AS egreso_id') junto con las métricas académicas solicitadas "
+                        "(ej. ha.papa, conteo de matrículas)."
                     ),
                     root_node=root_name,
                 )
