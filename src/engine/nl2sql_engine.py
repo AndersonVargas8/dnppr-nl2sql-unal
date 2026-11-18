@@ -18,6 +18,7 @@ import requests
 
 from src.core.config import settings
 from src.engine.db_executor import MariaDBReadOnlyExecutor
+from src.engine.query_explainer import QueryExplainer
 from src.engine.sql_validator import ASTSQLValidator
 from src.rag.schema_linker import GraphSchemaLinker
 from src.rag.value_prober import DatabaseValueProber
@@ -340,6 +341,10 @@ class NL2SQLEngine:
         self.max_attempts = max_attempts
         self.ollama_timeout = ollama_timeout
         self.conversation_memory: Dict[str, Dict[str, Any]] = {}
+        self.query_explainer = QueryExplainer(
+            prober=self.value_prober,
+            catalog=self.sql_validator.catalog,
+        )
 
     def _build_sql_generation_prompt(
         self,
@@ -537,8 +542,14 @@ class NL2SQLEngine:
         """
         Paso 3 (Síntesis en Prosa Administrativa con `llama3.2:3b`, `temperature=0.2`):
         Genera una respuesta ejecutiva breve, clara y fiel a los datos recuperados (máximo 20 filas).
+        Al final, anexa el desglose de filtros, agrupaciones, conteos y métricas aplicadas
+        para que el usuario no técnico comprenda con precisión qué se consultó.
         """
+        explanation_box = self.query_explainer.explain_as_text(executed_sql) if executed_sql else ""
+
         if total_row_count == 0 or not rows:
+            if explanation_box:
+                return f"No se encontraron registros para los criterios consultados.\n\n{explanation_box}"
             return "No se encontraron registros para los criterios consultados."
 
         sample_rows = rows[:20]
@@ -561,12 +572,16 @@ class NL2SQLEngine:
             "Síntesis institucional objetiva:"
         )
 
-        return self._call_ollama_generate(
+        narrative = self._call_ollama_generate(
             model=self.synthesis_model,
             prompt=prompt,
             temperature=0.2,
             num_ctx=4096,
         )
+
+        if explanation_box:
+            return f"{narrative}\n\n{explanation_box}"
+        return narrative
 
     @classmethod
     def _normalize_period_expressions(cls, text: str) -> str:
@@ -1128,6 +1143,8 @@ class NL2SQLEngine:
         if execution_succeeded and user_id and user_id in self.conversation_memory:
             self.conversation_memory.pop(user_id, None)
 
+        query_criteria = self.query_explainer.explain_to_dict(final_sql) if final_sql else None
+
         return QueryResponse(
             question=question,
             sql=final_sql,
@@ -1135,6 +1152,7 @@ class NL2SQLEngine:
             rows=final_rows,
             row_count=len(final_rows),
             natural_language_answer=nl_answer,
+            query_criteria=query_criteria,
             retrieved_tables=retrieved_tables,
             attempts=attempts_trace,
             latency_ms=elapsed_ms,

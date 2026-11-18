@@ -385,6 +385,63 @@ def test_9_pii_violation_error_message_and_anonymized_listing():
     assert any("historia_academica_id" in row for row in resp.rows)
 
 
+def test_10_query_explainer_non_technical_summary():
+    """
+    Verifica que QueryExplainer descomponga deterministamente el AST SQL
+    en filtros, agrupaciones, conteos y métricas traducidas al español no técnico,
+    y que se anexe al final de la síntesis en lenguaje natural.
+    """
+    from src.engine.query_explainer import QueryExplainer
+    from src.engine.db_executor import MariaDBReadOnlyExecutor
+    from src.rag.value_prober import DatabaseValueProber
+
+    db = MariaDBReadOnlyExecutor()
+    prober = DatabaseValueProber(db_executor=db)
+    prober.preload_all_catalogs()
+    explainer = QueryExplainer(prober=prober)
+
+    # 1. SQL con filtros de programa, periodo de grado, agrupamiento por estudiante y métricas
+    sql = (
+        "SELECT ha.id AS historia_academica_id, p.programa AS nombre_programa, ha.papa, "
+        "COUNT(DISTINCT m.id) AS numero_matriculas "
+        "FROM egreso AS e "
+        "JOIN historia_academica AS ha ON e.historia_academica_id = ha.id "
+        "JOIN programa AS p ON ha.programa_id = p.id "
+        "LEFT JOIN matricula AS m ON ha.id = m.historia_academica_id "
+        "WHERE p.id = 'PRE2372' AND e.periodo_grado LIKE '2024-2S%' "
+        "GROUP BY ha.id, p.programa, ha.papa "
+        "ORDER BY ha.papa DESC "
+        "LIMIT 500;"
+    )
+
+    info = explainer.explain_to_dict(sql)
+    assert any("Ingeniería  De Sistemas" in f or "PRE2372" in f for f in info["filtros"])
+    assert any("2024-2S" in f for f in info["filtros"])
+    assert any("estudiante individual" in a for a in info["agrupaciones"])
+    assert any("matrículas" in m for m in info["metricas"])
+    assert any("PAPA" in m for m in info["metricas"])
+
+    text_box = explainer.explain_as_text(sql)
+    assert "📌 Parámetros de la consulta aplicada:" in text_box
+    assert "• Filtros aplicados:" in text_box
+    assert "• Agrupaciones y desglose:" in text_box
+    assert "• Conteos y métricas:" in text_box
+
+    # 2. Verificación de síntesis en motor NL2SQL
+    engine = NL2SQLEngine(value_prober=prober, db_executor=db)
+    rows_mock = [{"historia_academica_id": 1, "nombre_programa": "Ingeniería De Sistemas", "papa": 4.5, "numero_matriculas": 10}]
+    ans = engine.synthesize_natural_language_answer(
+        question="lista de egresados de ingenieria de sistemas en 2024-2",
+        executed_sql=sql,
+        rows=rows_mock,
+        total_row_count=1,
+    )
+    assert "📌 Parámetros de la consulta aplicada:" in ans
+    assert "Filtros aplicados:" in ans
+    assert "Ingeniería  De Sistemas" in ans or "PRE2372" in ans
+
+
+
 
 
 

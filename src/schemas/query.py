@@ -171,6 +171,10 @@ class QueryResponse(BaseModel):
         default=None,
         description="Respuesta ejecutiva en prosa administrativa sintetizada a partir de los datos.",
     )
+    query_criteria: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Desglose determinista de filtros, agrupaciones y métricas para usuarios no técnicos.",
+    )
     retrieved_tables: List[str] = Field(
         default_factory=list,
         description="Subconjunto de tablas del esquema vinculadas por GraphSchemaLinker.",
