@@ -217,6 +217,18 @@ class GraphSchemaLinker:
 
         # Regla estructural 1: Si se consulta por facultad o sede junto con tablas estudiantiles
         # (historia_academica, admision, matricula, egreso, bloqueo, linea_acta),
+        nivel_keywords = (
+            "nivel", "formacion", "formación", "pregrado", "posgrado",
+            "maestria", "maestría", "doctorado", "especializacion", "especialización",
+        )
+        if any(kw in query_lower for kw in nivel_keywords):
+            if "nivel" not in active_nodes:
+                active_nodes.add("nivel")
+                bridge_nodes.append("nivel")
+            if "programa" not in active_nodes:
+                active_nodes.add("programa")
+                bridge_nodes.append("programa")
+
         # la ruta jerárquica curricular obligatoria es `tabla -> programa -> facultad -> sede`
         # (evita el falso join por `spn_id`, que es NULL para todos los estudiantes regulares).
         if "facultad" in query_lower and "facultad" not in active_nodes:
@@ -243,6 +255,14 @@ class GraphSchemaLinker:
                 if hierarchical_bridge not in active_nodes:
                     active_nodes.add(hierarchical_bridge)
                     bridge_nodes.append(hierarchical_bridge)
+
+        # Regla estructural 1b: Expansión automática de tablas catálogo padre directas de `programa`.
+        # Si `programa` está activo, forzar inclusión de `nivel`, `facultad` y `sede`.
+        if "programa" in active_nodes:
+            for parent_cat in ("nivel", "facultad", "sede"):
+                if parent_cat not in active_nodes:
+                    active_nodes.add(parent_cat)
+                    bridge_nodes.append(parent_cat)
 
         # Regla estructural 2: Si `subacceso` está activo y se consulta por macro-modalidad PAES/PEAMA/PAET,
         # asegurar que `tipo_subacceso` esté presente en el subgrafo.
@@ -316,6 +336,15 @@ class GraphSchemaLinker:
                     for t in ("programa", "facultad"):
                         if t in active_nodes:
                             core_nodes.add(t)
+            if "programa" in active_nodes:
+                core_nodes.add("programa")
+                for parent_cat in ("nivel", "facultad", "sede"):
+                    if parent_cat in active_nodes:
+                        core_nodes.add(parent_cat)
+            if any(k in query_lower for k in nivel_keywords):
+                for t in ("nivel", "programa"):
+                    if t in active_nodes:
+                        core_nodes.add(t)
             if "facultad" in query_lower or "programa" in query_lower or "carrera" in query_lower:
                 for t in ("facultad", "programa"):
                     if t in active_nodes:
@@ -356,6 +385,14 @@ class GraphSchemaLinker:
                     test_nodes = active_nodes - {bnode}
                     if test_nodes and nx.is_connected(self.graph.subgraph(test_nodes)):
                         active_nodes.remove(bnode)
+
+        # Garantía incondicional de inclusión de catálogos padre de `programa`
+        if "programa" in active_nodes:
+            for parent_cat in ("nivel", "facultad", "sede"):
+                if parent_cat not in active_nodes:
+                    active_nodes.add(parent_cat)
+                    if parent_cat not in bridge_nodes:
+                        bridge_nodes.append(parent_cat)
 
         # Ordenar las tablas finales preservando primero semillas y luego puentes
         final_tables: List[str] = []
@@ -480,7 +517,7 @@ class GraphSchemaLinker:
         question: str,
         top_k: int = 5,
         similarity_threshold: float = 0.35,
-        max_tables: int = 7,
+        max_tables: int = 8,
     ) -> RetrievedSchema:
         """Alias de `link_schema` para recuperar el subesquema DDL conexo dada una pregunta."""
         return self.link_schema(
@@ -495,7 +532,7 @@ class GraphSchemaLinker:
         query: str,
         top_k: int = 5,
         similarity_threshold: float = 0.35,
-        max_tables: int = 7,
+        max_tables: int = 8,
     ) -> RetrievedSchema:
         """
         Ejecuta el pipeline completo de Schema-Linking (Fases 1, 2 y 3) y retorna

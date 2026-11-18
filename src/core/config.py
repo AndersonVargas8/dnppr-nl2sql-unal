@@ -61,6 +61,10 @@ class Settings(BaseSettings):
         default="qwen2.5-coder:7b",
         description="SLM local especializado en traducción Text-to-SQL",
     )
+    SLM_NUM_CTX: int = Field(
+        default=16384,
+        description="Tamaño de ventana de contexto en tokens para inferencia en Ollama",
+    )
     SLM_SYNTHESIS_MODEL: str = Field(
         default="llama3.2:3b",
         description="SLM local para síntesis de respuesta en prosa administrativa",

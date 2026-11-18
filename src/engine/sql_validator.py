@@ -16,7 +16,7 @@ from sqlglot import exp
 from sqlglot.errors import ParseError
 
 from src.core.config import settings
-from src.schemas.metadata import SchemaCatalog, TableMetadata
+from src.schemas.metadata import ForeignKeyMetadata, SchemaCatalog, TableMetadata
 from src.schemas.query import ValidationResult
 
 
@@ -91,6 +91,10 @@ class ASTSQLValidator:
         self.all_valid_columns: Set[str] = {
             c.name.lower() for t in self.catalog.tables for c in t.columns
         }
+        self.fk_map: Dict[Tuple[str, str], ForeignKeyMetadata] = {}
+        for t in self.catalog.tables:
+            for fk in t.foreign_keys:
+                self.fk_map[(t.table_name.lower(), fk.column.lower())] = fk
         self.default_limit = default_limit
 
     @staticmethod
@@ -242,6 +246,7 @@ class ASTSQLValidator:
 
         # 4. Validar tablas físicas y construir mapa de alias -> tabla física
         alias_to_table: Dict[str, str] = {}
+        table_to_alias: Dict[str, str] = {}
         referenced_tables: List[str] = []
 
         for tbl_node in root_expr.find_all(exp.Table):
@@ -269,6 +274,9 @@ class ASTSQLValidator:
             alias_to_table[tname_low] = tname_low
             if tbl_node.alias:
                 alias_to_table[tbl_node.alias.lower()] = tname_low
+                table_to_alias[tname_low] = tbl_node.alias.lower()
+            elif tname_low not in table_to_alias:
+                table_to_alias[tname_low] = tname_low
 
         # Recolectar alias de columnas definidos en SELECT (para permitirlos en GROUP BY / ORDER BY / HAVING)
         select_aliases: Set[str] = set()
@@ -307,19 +315,58 @@ class ASTSQLValidator:
                 valid_cols = self.table_columns_map[real_table]
                 if col_low not in valid_cols:
                     cols_str = ", ".join(sorted(valid_cols))
-                    hint = (
-                        " Sugerencia: para filtrar vigencia activa en esta tabla use `activo = 1`."
-                        if col_low == "estado" and "activo" in valid_cols
-                        else (
-                            " Sugerencia: la causal de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
-                            if col_low in ("causa", "causal", "causa_bloqueo", "motivo") and real_table == "bloqueo"
+                    hint = ""
+                    # Diagnóstico inteligente de llaves foráneas (<col_low>_id o <col_low>)
+                    fk = (
+                        self.fk_map.get((real_table, f"{col_low}_id"))
+                        or self.fk_map.get((real_table, col_low))
+                    )
+                    if fk:
+                        ref_cols = self.table_columns_map.get(fk.ref_table.lower(), set())
+                        desc_col = (
+                            col_low if col_low in ref_cols
                             else (
-                                " Sugerencia: la tabla 'genero' NO tiene columna 'genero'; sus columnas son 'id' ('F', 'M', 'NB', 'ND', 'T') y 'descripcion' ('Femenino', 'Masculino'). Para filtrar mujeres use `pe.genero_id = 'F'` o `g.descripcion = 'Femenino'`."
-                                if col_low == "genero" and real_table == "genero"
-                                else ""
+                                "descripcion" if "descripcion" in ref_cols
+                                else (
+                                    "bloqueo" if "bloqueo" in ref_cols
+                                    else (
+                                        fk.ref_table.lower() if fk.ref_table.lower() in ref_cols
+                                        else fk.ref_column
+                                    )
+                                )
                             )
                         )
-                    )
+                        alias_map = {
+                            "nivel": "n",
+                            "facultad": "f",
+                            "sede": "s",
+                            "programa": "p",
+                            "subacceso": "sa",
+                            "tipo_subacceso": "tsa",
+                            "acceso": "a",
+                            "tipo_bloqueo": "tb",
+                            "genero": "g",
+                            "persona": "pe",
+                            "matricula": "m",
+                            "historia_academica": "ha",
+                            "egreso": "e",
+                            "admision": "ad",
+                        }
+                        ref_alias = alias_map.get(fk.ref_table.lower(), fk.ref_table[0].lower())
+                        tbl_prefix = f"{col_node.table}." if col_node.table else ""
+                        hint = (
+                            f" Sugerencia: La columna '{tbl_prefix}{col_name}' no existe en '{real_table}', "
+                            f"pero existe la llave foránea '{tbl_prefix}{fk.column}' -> '{fk.ref_table}.{fk.ref_column}'. "
+                            f"Agrega 'JOIN {fk.ref_table} AS {ref_alias} ON {tbl_prefix}{fk.column} = {ref_alias}.{fk.ref_column}' "
+                            f"y filtra o agrupa usando la columna descriptiva de '{fk.ref_table}' (ej. {ref_alias}.{desc_col})."
+                        )
+                    elif col_low == "estado" and "activo" in valid_cols:
+                        hint = " Sugerencia: para filtrar vigencia activa en esta tabla use `activo = 1`."
+                    elif col_low in ("causa", "causal", "causa_bloqueo", "motivo") and real_table == "bloqueo":
+                        hint = " Sugerencia: la causal de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
+                    elif col_low == "genero" and real_table == "genero":
+                        hint = " Sugerencia: la tabla 'genero' NO tiene columna 'genero'; sus columnas son 'id' ('F', 'M', 'NB', 'ND', 'T') y 'descripcion' ('Femenino', 'Masculino'). Para filtrar mujeres use `pe.genero_id = 'F'` o `g.descripcion = 'Femenino'`."
+
                     return ValidationResult(
                         is_valid=False,
                         sanitized_sql=None,
@@ -340,22 +387,61 @@ class ASTSQLValidator:
                         f"{t}: [{', '.join(sorted(self.table_columns_map[t]))}]"
                         for t in dict.fromkeys(referenced_tables)
                     )
-                    has_activo = any("activo" in self.table_columns_map[t] for t in referenced_tables)
-                    has_bloqueo = "bloqueo" in referenced_tables
-                    has_genero = "genero" in referenced_tables
-                    hint = (
-                        " Sugerencia: la tabla consultada no tiene columna 'estado'; para filtrar registros activos use `WHERE activo = 1`."
-                        if col_low == "estado" and has_activo
-                        else (
-                            " Sugerencia: la causal o motivo de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
-                            if col_low in ("causa", "causal", "causa_bloqueo", "motivo") and has_bloqueo
+                    hint = ""
+                    fk_cand = None
+                    fk_src = None
+                    for t in referenced_tables:
+                        cand = self.fk_map.get((t, f"{col_low}_id")) or self.fk_map.get((t, col_low))
+                        if cand:
+                            fk_cand = cand
+                            fk_src = t
+                            break
+                    if fk_cand and fk_src:
+                        ref_cols = self.table_columns_map.get(fk_cand.ref_table.lower(), set())
+                        desc_col = (
+                            col_low if col_low in ref_cols
                             else (
-                                " Sugerencia: la tabla 'genero' NO tiene columna 'genero'; sus columnas son 'id' ('F', 'M', 'NB', 'ND', 'T') y 'descripcion' ('Femenino', 'Masculino'). Para filtrar mujeres use `pe.genero_id = 'F'` o `g.descripcion = 'Femenino'`."
-                                if col_low == "genero" and has_genero
-                                else ""
+                                "descripcion" if "descripcion" in ref_cols
+                                else (
+                                    "bloqueo" if "bloqueo" in ref_cols
+                                    else (
+                                        fk_cand.ref_table.lower() if fk_cand.ref_table.lower() in ref_cols
+                                        else fk_cand.ref_column
+                                    )
+                                )
                             )
                         )
-                    )
+                        alias_map = {
+                            "nivel": "n",
+                            "facultad": "f",
+                            "sede": "s",
+                            "programa": "p",
+                            "subacceso": "sa",
+                            "tipo_subacceso": "tsa",
+                            "acceso": "a",
+                            "tipo_bloqueo": "tb",
+                            "genero": "g",
+                            "persona": "pe",
+                            "matricula": "m",
+                            "historia_academica": "ha",
+                            "egreso": "e",
+                            "admision": "ad",
+                        }
+                        ref_alias = alias_map.get(fk_cand.ref_table.lower(), fk_cand.ref_table[0].lower())
+                        src_alias = table_to_alias.get(fk_src, fk_src)
+                        hint = (
+                            f" Sugerencia: La columna '{col_name}' no existe en '{fk_src}', "
+                            f"pero existe la llave foránea '{src_alias}.{fk_cand.column}' -> '{fk_cand.ref_table}.{fk_cand.ref_column}'. "
+                            f"Agrega 'JOIN {fk_cand.ref_table} AS {ref_alias} ON {src_alias}.{fk_cand.column} = {ref_alias}.{fk_cand.ref_column}' "
+                            f"y filtra o agrupa usando la columna descriptiva de '{fk_cand.ref_table}' (ej. {ref_alias}.{desc_col})."
+                        )
+                    elif col_low == "estado" and any("activo" in self.table_columns_map[t] for t in referenced_tables):
+                        hint = " Sugerencia: la tabla consultada no tiene columna 'estado'; para filtrar registros activos use `WHERE activo = 1`."
+                    elif col_low in ("causa", "causal", "causa_bloqueo", "motivo") and "bloqueo" in referenced_tables:
+                        hint = " Sugerencia: la causal o motivo de bloqueo no es columna de 'bloqueo'; se encuentra en 'tipo_bloqueo.bloqueo' uniendo `JOIN tipo_bloqueo AS tb ON b.tipo_bloqueo_id = tb.id WHERE tb.bloqueo = '...'`."
+                    elif col_low == "genero" and "genero" in referenced_tables:
+                        hint = " Sugerencia: la tabla 'genero' NO tiene columna 'genero'; sus columnas son 'id' ('F', 'M', 'NB', 'ND', 'T') y 'descripcion' ('Femenino', 'Masculino'). Para filtrar mujeres use `pe.genero_id = 'F'` o `g.descripcion = 'Femenino'`."
+
                     return ValidationResult(
                         is_valid=False,
                         sanitized_sql=None,

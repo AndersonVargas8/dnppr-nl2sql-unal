@@ -46,6 +46,9 @@ ORDER BY total_estudiantes_unicos DESC;
 
 Ejemplo 2 (Promedio del PAPA de historias académicas activas en modalidad especial PEAMA por facultad):
 Pregunta: ¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?
+Valores encontrados en BD:
+-- Catálogo `subacceso` (modalidades específicas de admisión en MariaDB):
+--   id=18, subacceso='Programa Especial de Admisión y Movilidad Académica Sede Orinoquía', subtipo_subacceso='PEAMA - Orinoquía', tipo_subacceso='PEAMA'
 SQL:
 ```sql
 SELECT
@@ -56,7 +59,7 @@ FROM historia_academica AS ha
 JOIN subacceso AS sa ON ha.subacceso_id = sa.id
 JOIN programa AS p ON ha.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
-WHERE sa.subtipo_subacceso = 'PEAMA - Orinoquía'
+WHERE sa.id = 18
   AND ha.estado = 'Activo'
   AND ha.papa IS NOT NULL
 GROUP BY f.facultad
@@ -231,9 +234,6 @@ Valores encontrados en BD:
 -- Catálogo `acceso` (modalidades de ingreso / traslado encontradas en MariaDB):
 --   id=3, acceso='Traslado', tipo_acceso='Traslado'
 --   id=5, acceso='Traslado entre sedes', tipo_acceso='Traslado'
--- Catálogo `programa` (coincidencias cercanas):
---   id='PRE2372', programa='Ingeniería  De Sistemas Y Computación', nivel='Pregrado', sede='Sede Bogotá'
---   id='PRE355', programa='Ingeniería De Sistemas E Informática', nivel='Pregrado', sede='Sede Medellín'
 SQL:
 ```sql
 SELECT
@@ -246,9 +246,25 @@ JOIN programa AS p ON ha.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 JOIN sede AS s ON f.sede_id = s.id
 WHERE a.id IN (3, 5)
-  AND p.id = 'PRE2372'
+  AND p.programa LIKE '%Sistemas%'
   AND ha.estado = 'Activo'
 GROUP BY p.programa, s.sede;
+```
+
+Ejemplo 14 (Conteo de matriculados por nivel de formación en un periodo):
+Pregunta: número de matriculados por nivel de formacion en 2024-2
+SQL:
+```sql
+SELECT
+  n.nivel AS nivel_formacion,
+  COUNT(DISTINCT m.historia_academica_id) AS total_matriculados
+FROM matricula AS m
+JOIN programa AS p ON m.programa_id = p.id
+JOIN nivel AS n ON p.nivel_id = n.id
+WHERE m.periodo LIKE '2024-2S%'
+  AND m.cancelacion = 0
+GROUP BY n.nivel
+ORDER BY total_matriculados DESC;
 ```
 """.strip()
 
@@ -397,7 +413,12 @@ class NL2SQLEngine:
             "'admitidos', 'admitido', 'admitidas', 'admisión' o 'aspirantes admitidos', usa OBLIGATORIAMENTE la tabla "
             "`admision` (contando `COUNT(DISTINCT a.id)` y agrupando por `a.convocatoria` o por la dimensión solicitada) "
             "y NUNCA la tabla `matricula`. La tabla `matricula` es exclusivamente para estudiantes formalmente matriculados "
-            "en asignaturas de un semestre, mientras que los aspirantes que superaron el concurso de admisión se registran en `admision`."
+            "en asignaturas de un semestre, mientras que los aspirantes que superaron el concurso de admisión se registran en `admision`.\n"
+            "17. REGLA DE NIVEL ACADÉMICO / FORMACIÓN (tabla nivel): El nivel académico (Pregrado, Especialización, Maestría, Doctorado) "
+            "NO es una columna de texto en la tabla programa (la columna 'programa.nivel' NO existe). Para filtrar o agrupar por "
+            "nivel de formación, une OBLIGATORIAMENTE con la tabla nivel: `JOIN nivel AS n ON p.nivel_id = n.id` y utiliza la columna "
+            "`n.nivel` (ej. `n.nivel = 'Pregrado'`, `n.nivel = 'Posgrado'` o `GROUP BY n.nivel`). Si se consulta un tipo específico "
+            "de posgrado (Maestría, Doctorado, Especialización), usa `n.tipo_nivel`."
         )
 
         prompt_parts = [
@@ -435,7 +456,7 @@ class NL2SQLEngine:
         model: str,
         prompt: str,
         temperature: float = 0.0,
-        num_ctx: int = 4096,
+        num_ctx: int = settings.SLM_NUM_CTX,
     ) -> str:
         """Invoca `POST {OLLAMA_BASE_URL}/api/generate` en el servidor local de Ollama."""
         url = f"{self.ollama_base_url}/api/generate"
@@ -884,7 +905,7 @@ class NL2SQLEngine:
                 model=self.sql_model,
                 prompt=prompt,
                 temperature=0.0,
-                num_ctx=4096,
+                num_ctx=settings.SLM_NUM_CTX,
             )
             extracted_sql = self.sql_validator.extract_clean_sql(raw_llm_output)
 

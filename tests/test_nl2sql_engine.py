@@ -279,5 +279,33 @@ def test_6_access_probing_and_categorical_value_not_found():
     assert res_good.is_valid
 
 
+def test_7_fk_smart_diagnosis_and_nivel_expansion():
+    """
+    Verifica que:
+    1. ASTSQLValidator ofrezca un diagnóstico inteligente de llaves foráneas indicando la tabla
+       y el JOIN exacto cuando se use una columna inexistente que tiene llave foránea (ej. p.nivel -> nivel_id).
+    2. GraphSchemaLinker expanda automáticamente las tablas catálogo de 'programa' (nivel, facultad, sede).
+    """
+    from src.engine.sql_validator import ASTSQLValidator
+    from src.rag.schema_linker import GraphSchemaLinker
+
+    # 1. Diagnóstico de llaves foráneas
+    validator = ASTSQLValidator()
+    res = validator.validate("SELECT p.nivel FROM programa AS p")
+    assert not res.is_valid
+    assert res.error_type == "SCHEMA_MISMATCH"
+    assert "Sugerencia: La columna 'p.nivel' no existe en 'programa', pero existe la llave foránea 'p.nivel_id' -> 'nivel.id'" in res.error_message
+    assert "Agrega 'JOIN nivel AS n ON p.nivel_id = n.id'" in res.error_message
+
+    # 2. Expansión automática de catálogos padre de programa
+    linker = GraphSchemaLinker()
+    retrieved = linker.link_schema("numero de matriculados por nivel de formacion en 2024-2")
+    assert "programa" in retrieved.tables
+    assert "nivel" in retrieved.tables
+    assert "facultad" in retrieved.tables
+    assert "sede" in retrieved.tables
+
+
+
 
 
