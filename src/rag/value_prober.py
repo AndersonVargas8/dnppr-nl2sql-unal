@@ -234,6 +234,16 @@ class DatabaseValueProber:
         "igual",
         "directamente",
         "uniendo",
+        "ultimos",
+        "ultimo",
+        "ultimas",
+        "ultima",
+        "toda",
+        "todo",
+        "desagregado",
+        "desagregada",
+        "desagregados",
+        "desagregadas",
     }
 
     SEDE_TOKENS: Dict[str, str] = {
@@ -306,6 +316,8 @@ class DatabaseValueProber:
         """
         if not text:
             return ""
+        # Ignorar notas temporales añadidas por el normalizador
+        text = re.sub(r"\(nota temporal:[^)]*\)", " ", text, flags=re.IGNORECASE)
         lowered = cls.normalize_period_expressions(text.lower().strip())
         # Eliminar patrones de periodo (ej. 2024-2, 2025-1S, 2018-2)
         lowered = re.sub(r"\b(19\d{2}|20\d{2})-[12][a-z]?\b", " ", lowered)
@@ -322,15 +334,23 @@ class DatabaseValueProber:
         """
         Consulta dinámicamente contra MariaDB todas las sedes reales y empareja
         cualquier mención geográfica en la pregunta (por nombre o sinónimo).
+        Ignora menciones de sede que forman parte de una modalidad especial PEAMA o PAET
+        (ej. 'PEAMA Orinoquía' -> subacceso.subtipo_subacceso).
         """
         sedes = self._get_sedes_catalog()
         norm_q = self._normalize_text(question)
         tokens = set(norm_q.split())
 
+        # Si la mención de sede está asociada a modalidades especiales como PEAMA o PAET,
+        # no debe considerarse un filtro de la tabla sede sino una modalidad de subacceso.
+        is_special_admission = bool(re.search(r"\b(peama|paet)\b", question, flags=re.IGNORECASE))
+
         # 1. Emparejamiento por alias geográficos (bogota, medellin, arauca, leticia, valledupar, etc.)
         for tok in tokens:
             if tok in self.SEDE_TOKENS:
                 canonical = self.SEDE_TOKENS[tok]
+                if is_special_admission and tok in ("orinoquia", "arauca", "amazonia", "leticia", "caribe", "tumaco"):
+                    continue
                 for s in sedes:
                     if s["sede"].lower() == canonical.lower():
                         return s
@@ -340,6 +360,10 @@ class DatabaseValueProber:
             norm_s = s["_norm_name"]
             key_tokens = [t for t in norm_s.split() if t not in ("sede", "de", "la")]
             if any(t in tokens for t in key_tokens):
+                if is_special_admission and any(
+                    t in ("orinoquia", "arauca", "amazonia", "leticia", "caribe", "tumaco") for t in key_tokens
+                ):
+                    continue
                 return s
 
         return None
@@ -357,7 +381,8 @@ class DatabaseValueProber:
         detected_sede_record = self.detect_sede_record(question) if hasattr(self, "_get_sedes_catalog") else None
         detected_sede: Optional[str] = detected_sede_record["sede"] if detected_sede_record else None
 
-        if not detected_sede:
+        is_special_admission = bool(re.search(r"\b(peama|paet)\b", question, flags=re.IGNORECASE))
+        if not detected_sede and not is_special_admission:
             for tok in tokens:
                 if tok in self.SEDE_TOKENS:
                     detected_sede = self.SEDE_TOKENS[tok]

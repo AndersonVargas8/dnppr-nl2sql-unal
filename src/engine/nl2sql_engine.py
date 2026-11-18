@@ -10,6 +10,7 @@ Implementa los requisitos RF-04, RF-07, RF-08, RF-09, RNF-01 y RNF-04 del diseñ
 import json
 import re
 import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import pymysql
@@ -158,7 +159,7 @@ JOIN historia_academica AS ha ON e.historia_academica_id = ha.id
 JOIN programa AS p ON ha.programa_id = p.id
 JOIN facultad AS f ON p.facultad_id = f.id
 JOIN sede AS s ON f.sede_id = s.id
-WHERE e.periodo_grado = '1S'
+WHERE e.periodo_grado = '2024-1S'
 GROUP BY s.sede, f.facultad
 ORDER BY total_egresados DESC;
 ```
@@ -207,6 +208,21 @@ SELECT
   COUNT(DISTINCT e.id) AS total_egresados,
   COUNT(DISTINCT CASE WHEN e.periodo_grado IS NOT NULL AND e.periodo_grado != '' THEN e.id END) AS total_graduados
 FROM egreso AS e;
+```
+
+Ejemplo 12 (Graduados en los últimos N años en toda la universidad, desagregado por año):
+Pregunta: graduados en los ultimos 2 años en toda la universidad, desagregado por año (nota temporal: año actual es 2026; los últimos 2 años corresponden al rango de años desde 2025 hasta 2026, es decir, año >= '2025', filtrar por LEFT(periodo_grado, 4) >= '2025' o periodo_grado >= '2025-1S')
+SQL:
+```sql
+SELECT
+  LEFT(e.periodo_grado, 4) AS anio,
+  COUNT(DISTINCT e.id) AS total_graduados
+FROM egreso AS e
+WHERE e.periodo_grado IS NOT NULL
+  AND e.periodo_grado != ''
+  AND LEFT(e.periodo_grado, 4) >= '2025'
+GROUP BY LEFT(e.periodo_grado, 4)
+ORDER BY anio ASC;
 ```
 """.strip()
 
@@ -274,14 +290,19 @@ class NL2SQLEngine:
             "`periodo`, `apertura`, `convocatoria`, `periodo_grado`, `periodo_egreso` y `periodo_bloqueo` deben expresarse "
             "OBLIGATORIAMENTE en formato canónico `YYYY-1S` o `YYYY-2S` (ej. `'2021-2S'`). NUNCA uses números romanos "
             "(`I`, `II`) ni periodos sin letra final (`'2021-2'`). Puedes usar igualdad exacta `= '2021-2S'` o `LIKE '2021-2S%'`.\n"
+            "    - NUNCA uses la función YEAR() sobre columnas de periodo (como `periodo_grado`, `periodo`, `apertura`, `convocatoria`), "
+            "ya que son de tipo VARCHAR y YEAR() genera NULL o error en MariaDB. Para extraer, filtrar o agrupar por año, "
+            "debes usar OBLIGATORIAMENTE `LEFT(columna, 4)` (ej. `LEFT(e.periodo_grado, 4) AS anio`, `LEFT(e.periodo_grado, 4) >= '2025'`).\n"
             "    - Para rangos entre años (ej. 'entre 2022 y 2025'), incluye todos los periodos del rango mediante "
             "`m.periodo BETWEEN '2022-1S' AND '2025-2S'` (o `m.periodo >= '2022-1S' AND m.periodo <= '2025-2S'`).\n"
+            "    - Para consultas con ventanas relativas (ej. 'últimos N años', 'último año', 'últimos N periodos'), utiliza la guía "
+            "temporal indicada en la pregunta y filtra por `LEFT(columna_periodo, 4) >= 'YYYY'` o `columna_periodo >= 'YYYY-1S'`.\n"
             "    - PROHIBICIÓN TOTAL DE FILTROS TEMPORALES INVENTADOS: Si la pregunta del usuario NO menciona explícitamente "
-            "ningún año, semestre o rango temporal, está TERMINANTEMENTE PROHIBIDO filtrar por `periodo`, `apertura`, "
-            "`convocatoria` o `periodo_grado` en la cláusula `WHERE` (ej. NUNCA agregues `AND m.periodo LIKE '2024-2S%'` ni "
-            "`AND m.periodo = '2024-2S'`). En su lugar, cuando la pregunta pida 'por periodo' o consulte una serie histórica "
-            "sin especificar fechas, incluye la columna de periodo en `SELECT`, `GROUP BY` y `ORDER BY` devolviendo la serie "
-            "histórica completa de todos los periodos disponibles.\n"
+            "ningún año, semestre o rango temporal ni expresiones relativas ('últimos N años'), está TERMINANTEMENTE PROHIBIDO "
+            "filtrar por `periodo`, `apertura`, `convocatoria` o `periodo_grado` en la cláusula `WHERE` (ej. NUNCA agregues "
+            "`AND m.periodo LIKE '2024-2S%'` ni `AND m.periodo = '2024-2S'`). En su lugar, cuando la pregunta pida 'por periodo' "
+            "o consulte una serie histórica sin especificar fechas, incluye la columna de periodo en `SELECT`, `GROUP BY` y `ORDER BY` "
+            "devolviendo la serie histórica completa de todos los periodos disponibles.\n"
             "5. REGLA DE USO DE IDs DE CATÁLOGO: Cuando la sección `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS` "
             "liste coincidencias para una carrera/programa específico, facultad, uab o asignatura mencionada en la pregunta, "
             "filtra EXCLUSIVAMENTE usando su `id` exacto (`p.id = '...'` o `m.programa_id = '...'`). "
@@ -301,6 +322,7 @@ class NL2SQLEngine:
             "`tsa.tipo_subacceso = 'PAES'` (o `= 'PEAMA'`, `= 'PAET'`). Está PROHIBIDO usar `LIKE 'PAET-%'` sobre `tipo_subacceso`.\n"
             "    - Para filtrar una sede o población específica dentro de ellas, usa `subacceso.subtipo_subacceso` "
             "(ej. `'PEAMA - Orinoquía'`, `'PAET - Caribe'`, `'PAES - Indígenas'`).\n"
+            "    - IMPORTANTE PARA PEAMA/PAET: Cuando la consulta mencione 'PEAMA <Sede>' (ej. 'PEAMA Orinoquía'), dicha sede corresponde a la modalidad de admisión en `subacceso.subtipo_subacceso` ('PEAMA - Orinoquía'). NUNCA unas ni filtres por la tabla `sede` (s.id) en consultas de PEAMA por facultad, ya que los estudiantes de PEAMA cursan sus facultades de destino en otras sedes y filtrar por `s.id` arroja 0 filas.\n"
             "9. DIFERENCIA ENTRE ESTADO DE TEXTO Y BANDERAS BINARIAS: En `historia_academica.estado` y `estado_academico.estado` "
             "(VARCHAR) usa `'Activo'`. En cambio, en `programa.activo`, `plan.activo`, `bloqueo.bloqueo_activo` y `matricula.cancelacion` "
             "(BIT/TINYINT) usa SIEMPRE números enteros `1` o `0` (ej. `programa.activo = 1`, NUNCA `programa.activo = 'Activo'`).\n"
@@ -475,6 +497,63 @@ class NL2SQLEngine:
         pattern = r"\b(19\d{2}|20\d{2})[\s\-]+(II|I|[12])(?:[\s\-]*([SIAIsia]))?\b"
         return re.sub(pattern, _repl, text, flags=re.IGNORECASE)
 
+    @classmethod
+    def _normalize_relative_temporal_expressions(cls, text: str) -> str:
+        """
+        Detecta expresiones temporales relativas como 'últimos N años', 'último año',
+        'últimos N periodos', 'últimos N semestres' y calcula dinámicamente la ventana
+        temporal con respecto a datetime.now().year.
+        Anexa una guía temporal explícita para orientar la generación SQL.
+        """
+        if not text:
+            return ""
+
+        current_year = datetime.now().year
+        lower_text = text.lower()
+        if "graduado" in lower_text or "egresad" in lower_text:
+            col_target = "periodo_grado"
+        elif "admitid" in lower_text or "admision" in lower_text:
+            col_target = "convocatoria"
+        elif "apertura" in lower_text or "cohorte" in lower_text:
+            col_target = "apertura"
+        else:
+            col_target = "periodo"
+
+        match_n_years = re.search(r"\b[uú]ltimos?\s+(\d+)\s+a[ñn]os?\b", text, re.IGNORECASE)
+        match_one_year = re.search(r"\b[uú]ltimo\s+a[ñn]o\b", text, re.IGNORECASE)
+        match_n_periods = re.search(r"\b[uú]ltimos?\s+(\d+)\s+(?:periodos?|semestres?)\b", text, re.IGNORECASE)
+        match_one_period = re.search(r"\b[uú]ltimo\s+(?:periodo|semestre)\b", text, re.IGNORECASE)
+
+        if match_n_years:
+            n = int(match_n_years.group(1))
+            start_year = current_year - n + 1
+            note = (
+                f" (nota temporal: año actual es {current_year}; los últimos {n} años corresponden al "
+                f"rango de años desde {start_year} hasta {current_year}, es decir, año >= '{start_year}', "
+                f"filtrar por LEFT({col_target}, 4) >= '{start_year}' o {col_target} >= '{start_year}-1S')"
+            )
+            return f"{text}{note}"
+        elif match_one_year:
+            note = (
+                f" (nota temporal: año actual es {current_year}; el último año corresponde a "
+                f"año = '{current_year}', filtrar por LEFT({col_target}, 4) = '{current_year}' o "
+                f"{col_target} LIKE '{current_year}%')"
+            )
+            return f"{text}{note}"
+        elif match_n_periods:
+            n = int(match_n_periods.group(1))
+            note = (
+                f" (nota temporal: año actual es {current_year}; ordenar por {col_target} DESC y limitar a los {n} periodos más recientes)"
+            )
+            return f"{text}{note}"
+        elif match_one_period:
+            note = (
+                f" (nota temporal: año actual es {current_year}; ordenar por {col_target} DESC y limitar al periodo más reciente)"
+            )
+            return f"{text}{note}"
+
+        return text
+
     def _resolve_conversational_context(
         self,
         question: str,
@@ -618,6 +697,7 @@ class NL2SQLEngine:
             skip_clarification=skip_clarification,
         )
         clean_question = self._normalize_period_expressions(resolved_question.strip())
+        clean_question = self._normalize_relative_temporal_expressions(clean_question)
 
         # Paso 1: Vinculación Semántica y Reparación de Conectividad en Grafo
         t_sl_start = time.perf_counter()

@@ -436,9 +436,15 @@ class ASTSQLValidator:
                         )
 
         # 5d2. Regla AST de Filtro Temporal No Solicitado (UNSOLICITED_TEMPORAL_FILTER):
-        # Si la pregunta del usuario no contiene ningún dígito de año (\b(19|20)\d{2}\b),
-        # está PROHIBIDO filtrar por columnas de periodo en la cláusula WHERE.
-        if question and not re.search(r"\b(19|20)\d{2}\b", question):
+        # Si la pregunta del usuario no contiene ningún dígito de año (\b(19|20)\d{2}\b)
+        # ni expresiones relativas (\b[uú]ltim[oa]s?\b), está PROHIBIDO filtrar por columnas de periodo en la cláusula WHERE.
+        has_temporal_request = False
+        if question:
+            has_year_digit = bool(re.search(r"\b(19|20)\d{2}\b", question))
+            has_relative_temporal = bool(re.search(r"\b[uú]ltim[oa]s?\b", question, flags=re.IGNORECASE))
+            has_temporal_request = has_year_digit or has_relative_temporal
+
+        if question and not has_temporal_request:
             for where_node in root_expr.find_all(exp.Where):
                 for pred_node in (
                     list(where_node.find_all(exp.EQ))
@@ -462,6 +468,28 @@ class ASTSQLValidator:
                                 ),
                                 root_node=root_name,
                             )
+
+        # 5d3. Regla AST de Extracción de Año en Columnas VARCHAR de Periodo:
+        # NUNCA usar YEAR(columna) sobre columnas de periodo ('YYYY-1S'/'YYYY-2S' VARCHAR).
+        # En MariaDB/MySQL, YEAR() retorna NULL sobre strings no conformes a DATE.
+        # Debe usarse obligatoriamente LEFT(columna, 4) para extraer o agrupar por año.
+        year_nodes = list(root_expr.find_all(exp.Year)) + [
+            a for a in root_expr.find_all(exp.Anonymous) if a.name.lower() == "year"
+        ]
+        for year_func in year_nodes:
+            for col in year_func.find_all(exp.Column):
+                if col.name.lower() in period_cols:
+                    return ValidationResult(
+                        is_valid=False,
+                        sanitized_sql=None,
+                        error_type="SCHEMA_MISMATCH",
+                        error_message=(
+                            f"La columna '{col.name}' es de tipo VARCHAR ('YYYY-1S'/'YYYY-2S'). "
+                            f"NUNCA uses YEAR({col.sql(dialect='mysql')}). Usa obligatoriamente "
+                            f"LEFT({col.sql(dialect='mysql')}, 4) para extraer o agrupar por año."
+                        ),
+                        root_node=root_name,
+                    )
 
         # 5e. Regla AST de Filtrado por ID de Programa: evitar filtrar por `programa.programa = '...'` o `LIKE`,
         # salvo cuando el usuario seleccionó explícitamente 'Ninguna de las anteriores' (allow_program_like=True)
