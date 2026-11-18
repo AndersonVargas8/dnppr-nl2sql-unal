@@ -585,41 +585,66 @@ class ASTSQLValidator:
 CATALOG_ID_CONFIG: Dict[str, Dict[str, Any]] = {
     "programa": {
         "id_cols": {"id", "programa_id", "cod_programa"},
-        "name_col": "programa",
+        "desc_cols": {"programa"},
         "query": "SELECT id, programa FROM programa WHERE id = %s LIMIT 1;",
         "code_query": "SELECT cod_programa, programa FROM programa WHERE cod_programa = %s LIMIT 1;",
     },
     "sede": {
         "id_cols": {"id", "sede_id", "cod_sede"},
-        "name_col": "sede",
+        "desc_cols": {"sede"},
         "query": "SELECT id, sede FROM sede WHERE id = %s LIMIT 1;",
         "code_query": "SELECT cod_sede, sede FROM sede WHERE cod_sede = %s LIMIT 1;",
     },
     "facultad": {
         "id_cols": {"id", "facultad_id"},
-        "name_col": "facultad",
+        "desc_cols": {"facultad"},
         "query": "SELECT id, facultad FROM facultad WHERE id = %s LIMIT 1;",
     },
     "uab": {
         "id_cols": {"id", "uab_id", "cod_uab"},
-        "name_col": "uab",
+        "desc_cols": {"uab"},
         "query": "SELECT id, uab FROM uab WHERE id = %s LIMIT 1;",
         "code_query": "SELECT cod_uab, uab FROM uab WHERE cod_uab = %s LIMIT 1;",
     },
     "asignatura": {
         "id_cols": {"id", "asignatura_id", "cod_asignatura"},
-        "name_col": "nombre",
+        "desc_cols": {"nombre"},
         "query": "SELECT id, nombre FROM asignatura WHERE id = %s LIMIT 1;",
+    },
+    "acceso": {
+        "id_cols": {"id", "acceso_id"},
+        "desc_cols": {"acceso"},
+        "query": "SELECT id, acceso FROM acceso WHERE id = %s LIMIT 1;",
+    },
+    "tipo_acceso": {
+        "id_cols": {"id", "tipo_acceso_id"},
+        "desc_cols": {"tipo_acceso"},
+        "query": "SELECT id, tipo_acceso FROM tipo_acceso WHERE id = %s LIMIT 1;",
+    },
+    "tipo_subacceso": {
+        "id_cols": {"id", "tipo_subacceso_id"},
+        "desc_cols": {"tipo_subacceso"},
+        "query": "SELECT id, tipo_subacceso FROM tipo_subacceso WHERE id = %s LIMIT 1;",
     },
     "subacceso": {
         "id_cols": {"id", "subacceso_id"},
-        "name_col": "subtipo_subacceso",
+        "desc_cols": {"subacceso", "subtipo_subacceso"},
         "query": "SELECT id, subtipo_subacceso FROM subacceso WHERE id = %s LIMIT 1;",
     },
     "tipo_bloqueo": {
         "id_cols": {"id", "tipo_bloqueo_id"},
-        "name_col": "bloqueo",
+        "desc_cols": {"bloqueo"},
         "query": "SELECT id, bloqueo FROM tipo_bloqueo WHERE id = %s LIMIT 1;",
+    },
+    "estado_academico": {
+        "id_cols": {"id"},
+        "desc_cols": {"estado"},
+        "query": "SELECT id, estado FROM estado_academico WHERE id = %s LIMIT 1;",
+    },
+    "historia_academica": {
+        "id_cols": {"id"},
+        "desc_cols": {"estado"},
+        "query": "SELECT 1 FROM historia_academica WHERE estado = %s LIMIT 1;",
     },
 }
 
@@ -633,7 +658,10 @@ COLUMN_TO_TABLE: Dict[str, str] = {
     "cod_uab": "uab",
     "asignatura_id": "asignatura",
     "cod_asignatura": "asignatura",
+    "acceso_id": "acceso",
+    "tipo_acceso_id": "tipo_acceso",
     "subacceso_id": "subacceso",
+    "tipo_subacceso_id": "tipo_subacceso",
     "tipo_bloqueo_id": "tipo_bloqueo",
 }
 
@@ -736,19 +764,23 @@ def verify_filter_ids_exist(
                 root_node="UnwantedSedeFilter",
             )
 
-        # 2. Resolución de tabla destino para verificación de existencia en MariaDB
+        # 2. Resolución de tabla y columna destino para verificación de existencia en MariaDB
         target_tbl = None
-        if real_tbl in CATALOG_ID_CONFIG and col_name in CATALOG_ID_CONFIG[real_tbl]["id_cols"]:
-            target_tbl = real_tbl
-        elif col_name in COLUMN_TO_TABLE:
+        target_col = None
+        if col_name in COLUMN_TO_TABLE:
             target_tbl = COLUMN_TO_TABLE[col_name]
+            target_col = "cod_" + target_tbl if col_name.startswith("cod_") else "id"
+        elif real_tbl in CATALOG_ID_CONFIG:
+            cfg = CATALOG_ID_CONFIG[real_tbl]
+            if col_name in cfg["id_cols"]:
+                target_tbl = real_tbl
+                target_col = col_name
+            elif col_name in cfg.get("desc_cols", set()):
+                target_tbl = real_tbl
+                target_col = col_name
 
-        if target_tbl:
-            cfg = CATALOG_ID_CONFIG[target_tbl]
-            if col_name.startswith("cod_") and "code_query" in cfg:
-                check_sql = cfg["code_query"]
-            else:
-                check_sql = cfg["query"]
+        if target_tbl and target_col:
+            check_sql = f"SELECT 1 FROM `{target_tbl}` WHERE `{target_col}` = %s LIMIT 1;"
             try:
                 _, rows = db_executor.execute_query(check_sql, (val,))
             except Exception as exc:
@@ -756,10 +788,23 @@ def verify_filter_ids_exist(
                     is_valid=False,
                     sanitized_sql=None,
                     error_type="DB_VERIFICATION_ERROR",
-                    error_message=f"Error al verificar existencia de ID en MariaDB: {exc}",
+                    error_message=f"Error al verificar existencia de ID o valor en MariaDB: {exc}",
                     root_node="DBVerificationError",
                 )
             if not rows:
+                if target_tbl in ("subacceso", "tipo_subacceso", "acceso", "tipo_acceso"):
+                    return ValidationResult(
+                        is_valid=False,
+                        sanitized_sql=None,
+                        error_type="VALUE_NOT_FOUND",
+                        error_message=(
+                            f"El filtro {col_node.sql(dialect='mysql')} = '{val}' devuelve 0 coincidencias en la tabla '{target_tbl}'. "
+                            f"No mezcles el nombre del programa con el subacceso. Usa los IDs reales listados en "
+                            f"VALORES REALES ENCONTRADOS EN LA BASE DE DATOS (ej. p.id = ... para el programa y sa.id IN (...) para el subacceso)."
+                        ),
+                        root_node="ValueNotFound",
+                    )
+
                 matching_records_lines: List[str] = []
                 if target_tbl == "programa":
                     try:
@@ -825,11 +870,11 @@ def verify_filter_ids_exist(
                 return ValidationResult(
                     is_valid=False,
                     sanitized_sql=None,
-                    error_type="NON_EXISTENT_ID",
+                    error_type="NON_EXISTENT_ID" if target_col in ("id", "cod_programa", "cod_sede", "cod_uab") else "VALUE_NOT_FOUND",
                     error_message=(
-                        f"El identificador {col_node.sql()} = '{val}' NO EXISTE en la tabla '{target_tbl}' de MariaDB.{hint_msg}"
+                        f"El identificador o valor {col_node.sql()} = '{val}' NO EXISTE en la tabla '{target_tbl}' de MariaDB.{hint_msg}"
                     ),
-                    root_node="NonExistentID",
+                    root_node="NonExistentID" if target_col in ("id", "cod_programa", "cod_sede", "cod_uab") else "ValueNotFound",
                 )
 
     return ValidationResult(is_valid=True, sanitized_sql=sql)

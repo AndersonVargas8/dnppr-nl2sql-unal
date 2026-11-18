@@ -224,6 +224,32 @@ WHERE e.periodo_grado IS NOT NULL
 GROUP BY LEFT(e.periodo_grado, 4)
 ORDER BY anio ASC;
 ```
+
+Ejemplo 13 (Estudiantes activos por vía de ingreso o traslado para un programa curricular específico):
+Pregunta: estudiantes activos de traslado de ingeniería de sistemas
+Valores encontrados en BD:
+-- Catálogo `acceso` (modalidades de ingreso / traslado encontradas en MariaDB):
+--   id=3, acceso='Traslado', tipo_acceso='Traslado'
+--   id=5, acceso='Traslado entre sedes', tipo_acceso='Traslado'
+-- Catálogo `programa` (coincidencias cercanas):
+--   id='PRE2372', programa='Ingeniería  De Sistemas Y Computación', nivel='Pregrado', sede='Sede Bogotá'
+--   id='PRE355', programa='Ingeniería De Sistemas E Informática', nivel='Pregrado', sede='Sede Medellín'
+SQL:
+```sql
+SELECT
+  p.programa AS nombre_programa,
+  s.sede AS nombre_sede,
+  COUNT(DISTINCT ha.id) AS total_estudiantes_activos
+FROM historia_academica AS ha
+JOIN acceso AS a ON ha.acceso_id = a.id
+JOIN programa AS p ON ha.programa_id = p.id
+JOIN facultad AS f ON p.facultad_id = f.id
+JOIN sede AS s ON f.sede_id = s.id
+WHERE a.id IN (3, 5)
+  AND p.id = 'PRE2372'
+  AND ha.estado = 'Activo'
+GROUP BY p.programa, s.sede;
+```
 """.strip()
 
 
@@ -314,14 +340,19 @@ class NL2SQLEngine:
             "-> `facultad.sede_id = sede.id`). Para unir `egreso` con `programa`, `facultad` o `sede`, usa SIEMPRE la historia "
             "académica del egresado: `egreso.historia_academica_id = historia_academica.id` -> `historia_academica.programa_id = programa.id` "
             "-> `programa.facultad_id = facultad.id` -> `facultad.sede_id = sede.id`. NUNCA unas `sede` usando `historia_academica.spn_id`.\n"
-            "8. PROGRAMAS DE ADMISIÓN ESPECIAL (`tipo_subacceso` y `subacceso`):\n"
-            "    - Los programas especiales de admisión de la UNAL son PAES, PEAMA y PAET.\n"
-            "    - Cuando el usuario pregunte genéricamente por 'programas de admisión especial', 'admisión especial' "
-            "o 'modalidades especiales', debes filtrar: `tsa.tipo_subacceso IN ('PAES', 'PEAMA', 'PAET')`.\n"
-            "    - Para filtrar una macro-categoría específica ('PAES', 'PEAMA' o 'PAET'), usa igualdad exacta "
-            "`tsa.tipo_subacceso = 'PAES'` (o `= 'PEAMA'`, `= 'PAET'`). Está PROHIBIDO usar `LIKE 'PAET-%'` sobre `tipo_subacceso`.\n"
-            "    - Para filtrar una sede o población específica dentro de ellas, usa `subacceso.subtipo_subacceso` "
-            "(ej. `'PEAMA - Orinoquía'`, `'PAET - Caribe'`, `'PAES - Indígenas'`).\n"
+            "8. VÍAS DE INGRESO, MODALIDADES Y REGLA DE ORTOGONALIDAD ESTRICTA:\n"
+            "    - ACCESO VS. SUBACCESO:\n"
+            "      * Para vías de ingreso institucionales generales como 'Traslado' (o 'Traslado entre sedes'), 'Visitante', "
+            "'Convenio', 'Doble titulación' o 'Admisión automática', usa OBLIGATORIAMENTE la tabla `acceso` "
+            "(`ha.acceso_id = a.id WHERE a.id = 3` o `a.id IN (3, 5)` para traslados, o `ha.acceso_id = 3`). "
+            "La tabla `subacceso` NO contiene traslados.\n"
+            "      * Para programas especiales de admisión e inclusión (PAES, PEAMA, PAET), usa la tabla `subacceso` y `tipo_subacceso` "
+            "(`ha.subacceso_id = sa.id`, `tsa.tipo_subacceso IN ('PAES', 'PEAMA', 'PAET')` o `sa.subtipo_subacceso = 'PEAMA - Orinoquía'`).\n"
+            "    - REGLA DE ORTOGONALIDAD ESTRICTA: NUNCA combines el nombre de un programa curricular dentro de "
+            "`subacceso`, `subtipo_subacceso` o `acceso` (ej. está TERMINANTEMENTE PROHIBIDO inventar literales como "
+            "`sa.subtipo_subacceso = 'Traslado de Ingeniería de Sistemas'`). Filtra el programa curricular usando EXCLUSIVAMENTE "
+            "`p.id = '...'` (o `p.programa`) y la vía de ingreso usando `ha.acceso_id = ...` (o `a.id = ...`) o `sa.id = ...` "
+            "con los IDs exactos provistos en `VALORES REALES ENCONTRADOS EN LA BASE DE DATOS`.\n"
             "    - IMPORTANTE PARA PEAMA/PAET: Cuando la consulta mencione 'PEAMA <Sede>' (ej. 'PEAMA Orinoquía'), dicha sede corresponde a la modalidad de admisión en `subacceso.subtipo_subacceso` ('PEAMA - Orinoquía'). NUNCA unas ni filtres por la tabla `sede` (s.id) en consultas de PEAMA por facultad, ya que los estudiantes de PEAMA cursan sus facultades de destino en otras sedes y filtrar por `s.id` arroja 0 filas.\n"
             "9. DIFERENCIA ENTRE ESTADO DE TEXTO Y BANDERAS BINARIAS: En `historia_academica.estado` y `estado_academico.estado` "
             "(VARCHAR) usa `'Activo'`. En cambio, en `programa.activo`, `plan.activo`, `bloqueo.bloqueo_activo` y `matricula.cancelacion` "
@@ -709,22 +740,25 @@ class NL2SQLEngine:
 
         # Paso 1b: Sondeo Activo de Catálogos (Active Value Grounding con Fuzzy Matching)
         t_vp_start = time.perf_counter()
-        probed_values_context, probed_matches, clarification_payload = (
-            self.value_prober.probe_entities_with_details(
-                clean_question,
-                retrieved_tables,
-                skip_clarification=effective_skip_clarification,
-            )
+        (
+            probed_values_context,
+            probed_matches,
+            clarification_payload,
+            detected_tables,
+        ) = self.value_prober.probe_entities_with_details(
+            clean_question,
+            retrieved_tables,
+            skip_clarification=effective_skip_clarification,
         )
         value_probing_ms = round((time.perf_counter() - t_vp_start) * 1000.0, 2)
 
         # Inyección incondicional de tablas maestras coincidentes en linked_schema y DDL
-        extra_tables_needed: List[str] = []
-        if any("programa:" in m for m in probed_matches) and "programa" not in retrieved_tables:
+        extra_tables_needed: List[str] = [t for t in detected_tables if t not in retrieved_tables]
+        if any("programa:" in m for m in probed_matches) and "programa" not in retrieved_tables and "programa" not in extra_tables_needed:
             extra_tables_needed.append("programa")
-        if any("facultad:" in m for m in probed_matches) and "facultad" not in retrieved_tables:
+        if any("facultad:" in m for m in probed_matches) and "facultad" not in retrieved_tables and "facultad" not in extra_tables_needed:
             extra_tables_needed.append("facultad")
-        if any("sede:" in m for m in probed_matches) and "sede" not in retrieved_tables:
+        if any("sede:" in m for m in probed_matches) and "sede" not in retrieved_tables and "sede" not in extra_tables_needed:
             extra_tables_needed.append("sede")
 
         # Aplicación de reglas y amarres derivados de memoria conversacional

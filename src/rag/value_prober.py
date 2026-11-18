@@ -274,6 +274,7 @@ class DatabaseValueProber:
     def __init__(self, db_executor: Optional[MariaDBReadOnlyExecutor] = None) -> None:
         self.db_executor = db_executor or MariaDBReadOnlyExecutor()
         self._catalog_cache: Dict[str, List[Dict[str, Any]]] = {}
+        self.preload_all_catalogs()
 
     @classmethod
     def normalize_period_expressions(cls, text: str) -> str:
@@ -546,25 +547,235 @@ class DatabaseValueProber:
             self._catalog_cache["uab"] = rows
         return self._catalog_cache["uab"]
 
+    def _get_acceso_catalog(self) -> List[Dict[str, Any]]:
+        """Carga y almacena en caché el catálogo completo de la tabla `acceso` unida con `tipo_acceso`."""
+        if "acceso" not in self._catalog_cache:
+            sql = """
+                SELECT a.id, a.acceso, a.tipo_acceso_id, COALESCE(ta.tipo_acceso, '') AS tipo_acceso
+                FROM acceso AS a
+                LEFT JOIN tipo_acceso AS ta ON a.tipo_acceso_id = ta.id
+                ORDER BY a.id;
+            """
+            _, rows = self.db_executor.execute_query(sql)
+            for r in rows:
+                r["_norm_name"] = self._normalize_text(str(r.get("acceso", "")))
+                r["_norm_tipo"] = self._normalize_text(str(r.get("tipo_acceso", "")))
+            self._catalog_cache["acceso"] = rows
+        return self._catalog_cache["acceso"]
+
+    def _get_tipo_acceso_catalog(self) -> List[Dict[str, Any]]:
+        """Carga y almacena en caché el catálogo completo de `tipo_acceso`."""
+        if "tipo_acceso" not in self._catalog_cache:
+            sql = "SELECT id, tipo_acceso FROM tipo_acceso ORDER BY id;"
+            _, rows = self.db_executor.execute_query(sql)
+            for r in rows:
+                r["_norm_name"] = self._normalize_text(str(r.get("tipo_acceso", "")))
+            self._catalog_cache["tipo_acceso"] = rows
+        return self._catalog_cache["tipo_acceso"]
+
+    def _get_tipo_subacceso_catalog(self) -> List[Dict[str, Any]]:
+        """Carga y almacena en caché el catálogo completo de `tipo_subacceso`."""
+        if "tipo_subacceso" not in self._catalog_cache:
+            sql = "SELECT id, tipo_subacceso FROM tipo_subacceso ORDER BY id;"
+            _, rows = self.db_executor.execute_query(sql)
+            for r in rows:
+                r["_norm_name"] = self._normalize_text(str(r.get("tipo_subacceso", "")))
+            self._catalog_cache["tipo_subacceso"] = rows
+        return self._catalog_cache["tipo_subacceso"]
+
+    def _get_subacceso_catalog(self) -> List[Dict[str, Any]]:
+        """Carga y almacena en caché el catálogo completo de `subacceso` unido con `tipo_subacceso`."""
+        if "subacceso" not in self._catalog_cache:
+            sql = """
+                SELECT sa.id, sa.subacceso, sa.subtipo_subacceso, sa.tipo_subacceso_id,
+                       COALESCE(tsa.tipo_subacceso, '') AS tipo_subacceso
+                FROM subacceso AS sa
+                LEFT JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id
+                ORDER BY sa.id;
+            """
+            _, rows = self.db_executor.execute_query(sql)
+            for r in rows:
+                r["_norm_name"] = self._normalize_text(str(r.get("subacceso", "")))
+                r["_norm_subtipo"] = self._normalize_text(str(r.get("subtipo_subacceso", "")))
+            self._catalog_cache["subacceso"] = rows
+        return self._catalog_cache["subacceso"]
+
+    def _get_tipo_bloqueo_catalog(self) -> List[Dict[str, Any]]:
+        """Carga y almacena en caché el catálogo completo de `tipo_bloqueo`."""
+        if "tipo_bloqueo" not in self._catalog_cache:
+            sql = "SELECT id, bloqueo FROM tipo_bloqueo ORDER BY id;"
+            _, rows = self.db_executor.execute_query(sql)
+            for r in rows:
+                r["_norm_name"] = self._normalize_text(str(r.get("bloqueo", "")))
+            self._catalog_cache["tipo_bloqueo"] = rows
+        return self._catalog_cache["tipo_bloqueo"]
+
+    def preload_all_catalogs(self) -> None:
+        """Carga en memoria todos los catálogos maestros y de acceso desde MariaDB."""
+        try:
+            self._get_sedes_catalog()
+            self._get_programas_catalog()
+            self._get_facultades_catalog()
+            self._get_uabs_catalog()
+            self._get_acceso_catalog()
+            self._get_tipo_acceso_catalog()
+            self._get_tipo_subacceso_catalog()
+            self._get_subacceso_catalog()
+            self._get_tipo_bloqueo_catalog()
+        except Exception:
+            pass
+
+    def probe_access_entities(
+        self, question: str
+    ) -> Tuple[List[str], List[str], Set[str], Set[str]]:
+        """
+        Sondea incondicionalmente los catálogos de vías de ingreso y subaccesos:
+        `acceso`, `tipo_acceso`, `tipo_subacceso`, `subacceso`, `tipo_bloqueo`.
+        Retorna:
+          (section_lines, matches_list, detected_tables, matched_tokens)
+        """
+        norm_q = self._normalize_text(question)
+        tokens = set(norm_q.split())
+
+        section_lines: List[str] = []
+        matches_list: List[str] = []
+        detected_tables: Set[str] = set()
+        matched_tokens: Set[str] = set()
+
+        # 1. Catálogo `acceso` y `tipo_acceso` (traslados, convenios, visitante, doble titulación)
+        accesos = self._get_acceso_catalog()
+        matched_acc: List[Dict[str, Any]] = []
+        for a in accesos:
+            a_norm = a["_norm_name"]
+            a_tipo_norm = a.get("_norm_tipo", "")
+            acc_tokens = set(a_norm.split() + a_tipo_norm.split())
+            common = tokens.intersection(acc_tokens) - {"de", "la", "el", "en", "a", "por", "un", "una", "del"}
+            if ("traslado" in tokens or "traslados" in tokens) and "traslado" in a_norm:
+                matched_acc.append(a)
+                matched_tokens.update({"traslado", "traslados"})
+            elif "visitante" in tokens and "visitante" in a_norm:
+                matched_acc.append(a)
+                matched_tokens.add("visitante")
+            elif "convenio" in tokens and "convenio" in a_norm:
+                matched_acc.append(a)
+                matched_tokens.add("convenio")
+            elif ("doble" in tokens or "titulacion" in tokens) and "doble" in a_norm:
+                matched_acc.append(a)
+                matched_tokens.update({"doble", "titulacion"})
+            elif common and any(len(c) > 4 for c in common):
+                matched_acc.append(a)
+                matched_tokens.update(common)
+
+        if matched_acc:
+            detected_tables.add("acceso")
+            lines = ["-- Catálogo `acceso` (modalidades de ingreso / traslado encontradas en MariaDB):"]
+            for a in matched_acc:
+                lines.append(
+                    f"--   id={a['id']}, acceso='{a['acceso']}', tipo_acceso='{a['tipo_acceso']}'"
+                )
+                matches_list.append(
+                    f"acceso: {a['acceso']} (id={a['id']}, tipo_acceso='{a['tipo_acceso']}')"
+                )
+            lines.append(
+                "-- NOTA DE ORTOGONALIDAD: 'Traslado' es una vía de acceso en la tabla `acceso` (`ha.acceso_id = 3` o `a.id IN (3, 5)`). "
+                "NUNCA combines el nombre del programa curricular dentro de `acceso` o `subacceso`. "
+                "Filtra el programa curricular exclusivamente con `p.id` o `p.programa`."
+            )
+            section_lines.append("\n".join(lines))
+
+        # 2. Catálogo `tipo_subacceso` y `subacceso` (PAES, PEAMA, PAET, Regular)
+        is_paes = any(t in tokens for t in ("paes", "indigenas", "municipios"))
+        is_peama = "peama" in tokens
+        is_paet = "paet" in tokens
+        is_regular = "regular" in tokens
+
+        subaccesos = self._get_subacceso_catalog()
+        matched_sa: List[Dict[str, Any]] = []
+        if is_peama:
+            matched_tokens.add("peama")
+            detected_tables.update({"subacceso", "tipo_subacceso"})
+            for sa in subaccesos:
+                if "peama" in sa["_norm_name"] or "peama" in sa.get("_norm_subtipo", ""):
+                    matched_sa.append(sa)
+        elif is_paes:
+            matched_tokens.add("paes")
+            detected_tables.update({"subacceso", "tipo_subacceso"})
+            for sa in subaccesos:
+                if "paes" in sa["_norm_name"] or "paes" in sa.get("_norm_subtipo", ""):
+                    matched_sa.append(sa)
+        elif is_paet:
+            matched_tokens.add("paet")
+            detected_tables.update({"subacceso", "tipo_subacceso"})
+            for sa in subaccesos:
+                if "paet" in sa["_norm_name"] or "paet" in sa.get("_norm_subtipo", ""):
+                    matched_sa.append(sa)
+        elif is_regular:
+            matched_tokens.add("regular")
+            detected_tables.update({"subacceso", "tipo_subacceso"})
+            for sa in subaccesos:
+                if "regular" in sa["_norm_name"]:
+                    matched_sa.append(sa)
+
+        if matched_sa:
+            lines = ["-- Catálogo `subacceso` (modalidades específicas de admisión en MariaDB):"]
+            for sa in matched_sa[:6]:
+                lines.append(
+                    f"--   id={sa['id']}, subacceso='{sa['subacceso']}', "
+                    f"subtipo_subacceso='{sa['subtipo_subacceso']}', tipo_subacceso='{sa['tipo_subacceso']}'"
+                )
+                matches_list.append(
+                    f"subacceso: {sa['subtipo_subacceso']} (id={sa['id']})"
+                )
+            lines.append(
+                "-- NOTA DE ORTOGONALIDAD: Filtra la modalidad especial en `sa.id` o `sa.subtipo_subacceso` "
+                "y el programa curricular en `p.id` o `p.programa`. NUNCA unas ambos textos en un solo filtro."
+            )
+            section_lines.append("\n".join(lines))
+
+        # 3. Catálogo `tipo_bloqueo` (si la consulta menciona bloqueo, causal o reserva)
+        if any(t in tokens for t in ("bloqueo", "bloqueos", "causal", "reserva", "cupo", "aplazamiento")):
+            tipo_bloqueos = self._get_tipo_bloqueo_catalog()
+            matched_tb: List[Dict[str, Any]] = []
+            for tb in tipo_bloqueos:
+                tb_tokens = set(tb["_norm_name"].split())
+                if "reserva" in tokens and "cupo" in tokens and "reserva" in tb_tokens:
+                    matched_tb.append(tb)
+                elif "aplazamiento" in tokens and "aplazamiento" in tb_tokens:
+                    matched_tb.append(tb)
+            if matched_tb:
+                detected_tables.add("tipo_bloqueo")
+                lines = ["-- Catálogo `tipo_bloqueo` (causales oficiales en MariaDB):"]
+                for tb in matched_tb:
+                    lines.append(f"--   id={tb['id']}, bloqueo='{tb['bloqueo']}'")
+                    matches_list.append(f"tipo_bloqueo: {tb['bloqueo']} (id={tb['id']})")
+                section_lines.append("\n".join(lines))
+
+        return section_lines, matches_list, detected_tables, matched_tokens
+
     def probe_entities_with_details(
         self,
         question: str,
         retrieved_tables: List[str],
         skip_clarification: bool = False,
-    ) -> Tuple[str, List[str], Optional[ClarificationPayload]]:
+    ) -> Tuple[str, List[str], Optional[ClarificationPayload], Set[str]]:
         """
-        Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`,
-        retornando:
+        Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`
+        y los catálogos maestros y de acceso incondicionales, retornando:
         1. Bloque formateado de comentarios SQL para inyectar en el prompt del SLM.
         2. Lista textual de coincidencias encontradas para auditoría.
         3. ClarificationPayload si se detectan múltiples opciones ambiguas sin especificar sede/nivel.
+        4. Conjunto de nombres de tablas de catálogos donde se detectaron coincidencias.
         """
+        # Sondeo incondicional de vías de ingreso, modalidades y subaccesos
+        access_lines, access_matches, access_tables, access_tokens = self.probe_access_entities(question)
+        detected_tables: Set[str] = set(access_tables)
+
         detected_sede_record = self.detect_sede_record(question)
         detected_sede = detected_sede_record["sede"] if detected_sede_record else None
         candidate_tokens, _, mentions_posgrado = self.extract_candidate_info(question)
 
-        if not candidate_tokens and not detected_sede_record:
-            return "", [], None
+        if not candidate_tokens and not detected_sede_record and not access_lines:
+            return "", [], None, set()
 
         tables_set = set(retrieved_tables)
         sections: List[str] = []
@@ -576,8 +787,14 @@ class DatabaseValueProber:
         user_specified_level = mentions_pregrado or mentions_posgrado
         is_facultad_intent = "facultad" in question.lower()
 
-        # 0. Inyección obligatoria y vinculante de Sede Real de MariaDB
+        # 0a. Inyección de modalidades de acceso y subacceso encontradas en MariaDB
+        if access_lines:
+            sections.extend(access_lines)
+            matches_list.extend(access_matches)
+
+        # 0b. Inyección obligatoria y vinculante de Sede Real de MariaDB
         if detected_sede_record:
+            detected_tables.add("sede")
             s_lines = [
                 "-- Catálogo `sede` (coincidencia oficial de la pregunta):",
                 f"--   id={detected_sede_record['id']}, cod_sede={detected_sede_record['cod_sede']}, sede='{detected_sede_record['sede']}'"
@@ -587,13 +804,17 @@ class DatabaseValueProber:
                 f"sede: {detected_sede_record['sede']} (id={detected_sede_record['id']}, cod_sede={detected_sede_record['cod_sede']})"
             )
 
+        program_tokens = [tok for tok in candidate_tokens if tok not in access_tokens]
+
         # 1. Sondeo incondicional en `programa` (umbral >= 70.0, Top-5)
         top_progs: List[Tuple[float, float, Dict[str, Any]]] = []
         if bool(candidate_tokens):
             programas = self._get_programas_catalog()
             scored_progs: List[Tuple[float, float, Dict[str, Any]]] = []
             for p in programas:
-                base_score = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
+                s1 = self._compute_fuzzy_score(candidate_tokens, p["_norm_name"])
+                s2 = self._compute_fuzzy_score(program_tokens, p["_norm_name"]) if program_tokens else 0.0
+                base_score = max(s1, s2)
                 if base_score >= 70.0:
                     # Ordenamiento secundario: priorizar fuertemente coincidencia de sede real y Pregrado por defecto
                     rank_boost = base_score
@@ -608,6 +829,7 @@ class DatabaseValueProber:
             scored_progs.sort(key=lambda x: (x[0], x[1]), reverse=True)
             top_progs = scored_progs[:5]
             if top_progs:
+                detected_tables.add("programa")
                 lines = ["-- Catálogo `programa` (coincidencias cercanas):"]
                 for _, sim_score, p in top_progs:
                     lines.append(
@@ -627,14 +849,18 @@ class DatabaseValueProber:
 
         # Detección de ambigüedad interactiva para `programa`
         if not skip_clarification:
-            clarification_payload = self.detect_ambiguities(question, retrieved_tables)
+            clarification_payload = self.detect_ambiguities(
+                question, retrieved_tables, access_tokens=access_tokens
+            )
 
         # 2. Sondeo incondicional en `facultad` (umbral >= 72.0, Top-5)
         if bool(candidate_tokens):
             facultades = self._get_facultades_catalog()
             scored_facs: List[Tuple[float, float, Dict[str, Any]]] = []
             for f in facultades:
-                base_score = self._compute_fuzzy_score(candidate_tokens, f["_norm_name"])
+                s1 = self._compute_fuzzy_score(candidate_tokens, f["_norm_name"])
+                s2 = self._compute_fuzzy_score(program_tokens, f["_norm_name"]) if program_tokens else 0.0
+                base_score = max(s1, s2)
                 if base_score >= 72.0:
                     rank_boost = base_score + (
                         12.0 if detected_sede and f.get("sede") == detected_sede else 0.0
@@ -643,6 +869,7 @@ class DatabaseValueProber:
             scored_facs.sort(key=lambda x: (x[0], x[1]), reverse=True)
             top_facs = scored_facs[:5]
             if top_facs:
+                detected_tables.add("facultad")
                 lines = ["-- Catálogo `facultad` (coincidencias cercanas):"]
                 for _, sim_score, f in top_facs:
                     lines.append(
@@ -668,6 +895,7 @@ class DatabaseValueProber:
             scored_uabs.sort(key=lambda x: (x[0], x[1]), reverse=True)
             top_uabs = scored_uabs[:5]
             if top_uabs:
+                detected_tables.add("uab")
                 lines = ["-- Catálogo `uab` (coincidencias cercanas):"]
                 for _, sim_score, u in top_uabs:
                     lines.append(
@@ -700,6 +928,7 @@ class DatabaseValueProber:
                     scored_asigs.sort(key=lambda x: x[0], reverse=True)
                     top_asigs = scored_asigs[:5]
                     if top_asigs:
+                        detected_tables.add("asignatura")
                         lines = ["-- Catálogo `asignatura` (coincidencias cercanas):"]
                         for sim_score, a in top_asigs:
                             lines.append(
@@ -718,12 +947,13 @@ class DatabaseValueProber:
             header = "-- VALORES REALES ENCONTRADOS EN LA BASE DE DATOS (FILTRAR POR ESTOS IDs EXACTOS):"
             prompt_block = header + "\n" + "\n".join(sections)
 
-        return prompt_block, matches_list, clarification_payload
+        return prompt_block, matches_list, clarification_payload, detected_tables
 
     def detect_ambiguities(
         self,
         question: str,
         retrieved_tables: Optional[List[str]] = None,
+        access_tokens: Optional[Set[str]] = None,
     ) -> Optional[ClarificationPayload]:
         """
         Evalúa si la consulta presenta ambigüedad de programas curriculares en la base de datos:
@@ -738,6 +968,11 @@ class DatabaseValueProber:
         candidate_tokens, _, mentions_posgrado = self.extract_candidate_info(question)
         if not candidate_tokens:
             return None
+
+        if access_tokens:
+            prog_tokens = [tok for tok in candidate_tokens if tok not in access_tokens]
+            if prog_tokens:
+                candidate_tokens = prog_tokens
 
         norm_q = self._normalize_text(question)
         mentions_pregrado = "pregrado" in norm_q.split()
@@ -914,7 +1149,7 @@ class DatabaseValueProber:
         Ejecuta el sondeo difuso sobre los catálogos presentes en `retrieved_tables`
         y retorna el bloque formateado con los IDs exactos para inyectar en el prompt del SLM.
         """
-        prompt_block, _, _ = self.probe_entities_with_details(
+        prompt_block, _, _, _ = self.probe_entities_with_details(
             question, retrieved_tables, skip_clarification=skip_clarification
         )
         return prompt_block

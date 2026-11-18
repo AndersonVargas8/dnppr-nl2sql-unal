@@ -241,3 +241,43 @@ def test_5_conversational_memory_and_clarification_none_of_above():
     assert test_user not in engine.conversation_memory
 
 
+def test_6_access_probing_and_categorical_value_not_found():
+    """
+    Verifica que:
+    1. DatabaseValueProber sondee incondicionalmente los catálogos de acceso y programa,
+       detectando 'acceso' (traslado, id=3) y 'programa' (Ingeniería de Sistemas, PRE2372).
+    2. verify_filter_ids_exist bloquee de inmediato el invento de literales que mezclan
+       programa y subacceso (sa.subtipo_subacceso = 'Traslado de Ingeniería de Sistemas')
+       con error_type='VALUE_NOT_FOUND'.
+    3. verify_filter_ids_exist apruebe consultas con IDs y tablas ortogonales válidas
+       (ha.acceso_id = 3, p.id = 'PRE2372').
+    """
+    from src.engine.db_executor import MariaDBReadOnlyExecutor
+    from src.engine.sql_validator import verify_filter_ids_exist
+    from src.rag.value_prober import DatabaseValueProber
+
+    db = MariaDBReadOnlyExecutor()
+    prober = DatabaseValueProber(db)
+
+    # 1. Sondeo de acceso y programa
+    q = "estudiantes activos de traslado de ingeniería de sistemas"
+    block, matches, clar, detected_tables = prober.probe_entities_with_details(q, ["historia_academica"])
+    assert "acceso" in detected_tables, f"Se esperaba 'acceso' en {detected_tables}"
+    assert "programa" in detected_tables, f"Se esperaba 'programa' en {detected_tables}"
+    assert any("id=3" in m or "PRE2372" in m for m in matches)
+
+    # 2. Bloqueo determinista de literal inventado
+    sql_bad = "SELECT * FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id WHERE sa.subtipo_subacceso = 'Traslado de Ingeniería de Sistemas';"
+    res_bad = verify_filter_ids_exist(sql_bad, db, question=q)
+    assert not res_bad.is_valid
+    assert res_bad.error_type == "VALUE_NOT_FOUND"
+    assert "devuelve 0 coincidencias en la tabla 'subacceso'" in res_bad.error_message
+
+    # 3. Aprobación de IDs válidos
+    sql_good = "SELECT * FROM historia_academica AS ha JOIN acceso AS a ON ha.acceso_id = a.id JOIN programa AS p ON ha.programa_id = p.id WHERE a.id = 3 AND p.id = 'PRE2372' AND ha.estado = 'Activo';"
+    res_good = verify_filter_ids_exist(sql_good, db, question=q)
+    assert res_good.is_valid
+
+
+
+
