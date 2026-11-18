@@ -532,6 +532,96 @@ class NL2SQLEngine:
         data = response.json()
         return str(data.get("response", "")).strip()
 
+    @classmethod
+    def _analyze_dataset_for_synthesis(
+        cls,
+        question: str,
+        executed_sql: str,
+        rows: List[Dict[str, Any]],
+        total_row_count: int,
+    ) -> Dict[str, Any]:
+        """
+        Analiza deterministamente el conjunto de resultados y la consulta para determinar:
+        1. Sujeto institucional de la población (egresados vs admitidos vs matriculados).
+        2. Cifra total exacta de registros.
+        3. Métricas estadísticas resumidas (PAPA, distribución de acceso, subacceso, etc.)
+        evitando cualquier alucinación en el SLM de síntesis.
+        """
+        sql_lower = executed_sql.lower() if executed_sql else ""
+        q_lower = question.lower() if question else ""
+
+        # Detección determinista de la población objetivo
+        if "egreso" in sql_lower or "egresad" in q_lower or "graduad" in q_lower:
+            pop_name = "egresados"
+            pop_label = "egresados / graduados (estudiantes con grado obtenido formalmente)"
+            forbidden = "matriculados"
+        elif "admision" in sql_lower or "admitid" in q_lower or "admision" in q_lower:
+            pop_name = "admitidos"
+            pop_label = "estudiantes admitidos"
+            forbidden = "egresados"
+        elif "matricula" in sql_lower or "matricul" in q_lower or "activo" in q_lower:
+            pop_name = "matriculados"
+            pop_label = "estudiantes matriculados"
+            forbidden = "egresados"
+        else:
+            pop_name = "estudiantes"
+            pop_label = "estudiantes / registros académicos"
+            forbidden = None
+
+        stats_lines = [f"Total real de registros ({pop_name}) encontrados en la base de datos: {total_row_count}"]
+
+        if rows:
+            # Si hay columnas agregadas (ej. total_matriculados, total_estudiantes, etc.)
+            agg_cols = [
+                k for k in rows[0].keys()
+                if any(p in k.lower() for p in ("total", "conteo", "cantidad", "count", "numero"))
+            ]
+            if agg_cols and len(rows) <= 5:
+                for r in rows:
+                    parts = [f"{k}: {r[k]}" for k in r.keys()]
+                    stats_lines.append(f"Cifras agregadas: {', '.join(parts)}")
+
+            # Estadísticas de PAPA
+            papas = [float(r["papa"]) for r in rows if r.get("papa") is not None]
+            if papas:
+                stats_lines.append(
+                    f"Estadísticas de PAPA en los registros: mínimo {min(papas)}, máximo {max(papas)}, promedio global {round(sum(papas)/len(papas), 2)}"
+                )
+
+            # Estadísticas de número de matrículas
+            matriculas_counts = [
+                int(r["numero_matriculas"]) for r in rows if r.get("numero_matriculas") is not None
+            ]
+            if matriculas_counts:
+                stats_lines.append(
+                    f"Rango de matrículas cursadas: entre {min(matriculas_counts)} y {max(matriculas_counts)} semestres matriculados"
+                )
+
+            # Distribución por tipo de acceso
+            if "acceso" in rows[0]:
+                acc_counts: Dict[str, int] = {}
+                for r in rows:
+                    k = str(r.get("acceso", "No especificado")).strip()
+                    acc_counts[k] = acc_counts.get(k, 0) + 1
+                acc_desc = ", ".join(f"{k} ({v})" for k, v in sorted(acc_counts.items(), key=lambda x: x[1], reverse=True)[:4])
+                stats_lines.append(f"Distribución por tipo de acceso: {acc_desc}")
+
+            # Distribución por modalidad de subacceso
+            if "subacceso" in rows[0]:
+                sub_counts: Dict[str, int] = {}
+                for r in rows:
+                    k = str(r.get("subacceso", "No especificado")).strip()
+                    sub_counts[k] = sub_counts.get(k, 0) + 1
+                sub_desc = ", ".join(f"{k} ({v})" for k, v in sorted(sub_counts.items(), key=lambda x: x[1], reverse=True)[:4])
+                stats_lines.append(f"Distribución por modalidad de subacceso: {sub_desc}")
+
+        return {
+            "pop_name": pop_name,
+            "pop_label": pop_label,
+            "forbidden": forbidden,
+            "stats_summary": "\n".join(stats_lines),
+        }
+
     def synthesize_natural_language_answer(
         self,
         question: str,
@@ -552,23 +642,41 @@ class NL2SQLEngine:
                 return f"No se encontraron registros para los criterios consultados.\n\n{explanation_box}"
             return "No se encontraron registros para los criterios consultados."
 
+        analysis = self._analyze_dataset_for_synthesis(
+            question=question,
+            executed_sql=executed_sql,
+            rows=rows,
+            total_row_count=total_row_count,
+        )
+
         sample_rows = rows[:20]
         rows_json = json.dumps(sample_rows, ensure_ascii=False, indent=2)
+
+        forbidden_rule = (
+            f"- REGLA DE NO CONFUSIÓN: Está TERMINANTEMENTE PROHIBIDO usar la palabra '{analysis['forbidden']}' "
+            f"o afirmar que son estudiantes {analysis['forbidden']}. Debes referirte a ellos exclusivamente como {analysis['pop_name']}.\n"
+            if analysis.get("forbidden")
+            else ""
+        )
 
         prompt = (
             "Eres el sistema de informes estadísticos de la Dirección Nacional de Programas Curriculares "
             "de Pregrado (DNPPr) de la Universidad Nacional de Colombia.\n"
-            "Redacta en tercera persona institucional objetiva. Presenta las cifras de forma clara, directa y estructurada. "
-            "NUNCA menciones palabras como 'especialidad', 'maestría', 'doctorado' o 'pregrado' a menos que aparezcan "
-            "textualmente en las columnas devueltas o en la pregunta original del usuario.\n"
-            "REGLAS ESTRICTAS DE ESTILO:\n"
-            "- PROHIBIDO usar encabezados o cierres de carta o correo (nunca uses 'Estimado/a', 'Atentamente', "
-            "'Se le informa', '[Tu nombre]' ni saludos).\n"
-            "- Reporta exactamente el valor numérico contenido dentro de los campos del JSON devuelto "
-            "(por ejemplo, si el JSON contiene `{\"total_matriculados\": 1182}`, debes reportar la cifra `1182`).\n"
-            "- No menciones detalles técnicos internos de SQL (como cláusulas LIMIT o nombres de tablas internas).\n\n"
+            "Redacta en tercera persona institucional objetiva. Presenta las cifras de forma clara, directa y estructurada.\n\n"
+            "REGLAS ESTRICTAS DE FIDELIDAD CONCEPTUAL Y CIFRAS:\n"
+            f"- POBLACIÓN CONSULTADA: La consulta corresponde a {analysis['pop_label']}. "
+            f"Debes hablar EXCLUSIVAMENTE de {analysis['pop_name']}.\n"
+            f"{forbidden_rule}"
+            f"- TOTALES Y ESTADÍSTICAS REALES CALCULADAS:\n{analysis['stats_summary']}\n"
+            "- PROHIBICIÓN DE CIFRAS EXTERNAS O ALUCINADAS: Utiliza ÚNICAMENTE las cifras y métricas contenidas en "
+            "el resumen estadístico anterior y en la muestra de filas JSON. NUNCA inventes números totales distintos "
+            f"al total real de {total_row_count} registros ({analysis['pop_name']}).\n"
+            "- REGLAS ESTRICTAS DE ESTILO:\n"
+            "  * PROHIBIDO usar encabezados o cierres de carta o correo (nunca uses 'Estimado/a', 'Atentamente', 'Se le informa', ni saludos).\n"
+            "  * NUNCA menciones palabras como 'especialidad', 'maestría', 'doctorado' a menos que aparezcan textualmente en las columnas devueltas.\n"
+            "  * No menciones detalles técnicos de SQL (como nombres de tablas, cláusulas LIMIT o sintaxis interna).\n\n"
             f"Pregunta original: {question}\n"
-            f"Datos devueltos por la base de datos (JSON):\n{rows_json}\n\n"
+            f"Muestra de datos devueltos por la base de datos (JSON):\n{rows_json}\n\n"
             "Síntesis institucional objetiva:"
         )
 
