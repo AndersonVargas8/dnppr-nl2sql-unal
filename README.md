@@ -19,8 +19,8 @@ Prototipo de traducción de consultas en lenguaje natural a SQL (**NL2SQL**) con
 
 ```text
 .
-├── data/                   # Catálogo de metadatos (metadata_schema.json) y benchmark
-├── database/init/          # DDL inicial (01_schema.sql) y semillas de catálogos (02_seed_catalogs.sql)
+├── data/                   # Esquema esqueleto (metadata_schema.example.json) y benchmark
+├── database/init/          # Esqueletos DDL/semillas (*.example.sql); los .sql reales van en repo privado
 ├── docs/                   # Documentación arquitectónica, diagramas y guía del benchmark
 ├── scripts/                # Ingesta vectorial (ingest_metadata.py), carga y evaluación de benchmark
 ├── src/
@@ -52,29 +52,34 @@ Prototipo de traducción de consultas en lenguaje natural a SQL (**NL2SQL**) con
 
 ## Instalación y Puesta en Marcha
 
-1. **Configurar variables de entorno:**
+1. **Obtener el esquema SQL y metadatos desde el repositorio privado:**
+   Los archivos completos de esquema relacional y catálogos (`database/init/01_schema.sql`, `database/init/02_seed_catalogs.sql` y `data/metadata_schema.json`) no se incluyen en este repositorio público por motivos de confidencialidad institucional; se encuentran alojados en un **repositorio privado**.
+   - En este repositorio se incluyen únicamente archivos esqueleto de referencia (`database/init/01_schema.example.sql`, `database/init/02_seed_catalogs.example.sql` y `data/metadata_schema.example.json`).
+   - Copia los archivos reales desde el repositorio privado a sus rutas locales (`database/init/*.sql` y `data/metadata_schema.json`), los cuales están ignorados en `.gitignore`.
+
+2. **Configurar variables de entorno:**
    ```bash
    cp .env.example .env
    ```
 
-2. **Levantar MariaDB y ChromaDB:**
+3. **Levantar MariaDB y ChromaDB:**
    ```bash
    docker compose up -d
    ```
 
-3. **Instalar dependencias Python:**
+4. **Instalar dependencias Python:**
    ```bash
    python3 -m venv .venv
    source .venv/bin/activate
    pip install -r requirements.txt
    ```
 
-4. **Indexar metadatos del esquema en ChromaDB:**
+5. **Indexar metadatos del esquema en ChromaDB:**
    ```bash
    python scripts/ingest_metadata.py
    ```
 
-5. **Iniciar la API y la interfaz web:**
+6. **Iniciar la API y la interfaz web:**
    ```bash
    uvicorn src.api.main:app --host 0.0.0.0 --port 8000
    ```

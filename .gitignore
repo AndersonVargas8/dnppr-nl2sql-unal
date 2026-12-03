@@ -1,6 +1,9 @@
-# Datos transaccionales y volcados locales (NUNCA subir a Git)
+# Datos transaccionales, esquema real y volcados locales (NUNCA subir a Git público)
 database/seeds/*
 !database/seeds/.gitkeep
+database/init/*.sql
+!database/init/*.example.sql
+data/metadata_schema.json
 sql_schema_data/
 sql_db_schema/
 data/init_evaluacion_institucional.sql

@@ -1,0 +1,44 @@
+[
+  {
+    "table_name": "sede",
+    "table_description": "Catálogo esqueleto de ejemplo. El catálogo completo de metadatos (25 tablas) se encuentra en el repositorio privado de esquema.",
+    "primary_key": [
+      "id"
+    ],
+    "foreign_keys": [],
+    "columns": [
+      {
+        "name": "id",
+        "type": "INT(11)",
+        "nullable": false,
+        "constraints": [
+          "PRIMARY KEY",
+          "NOT NULL"
+        ],
+        "description": "Identificador único de la sede.",
+        "semantic_aliases": [
+          "código de sede",
+          "id sede"
+        ],
+        "categorical_values": []
+      },
+      {
+        "name": "sede",
+        "type": "VARCHAR(100)",
+        "nullable": false,
+        "constraints": [
+          "NOT NULL"
+        ],
+        "description": "Nombre oficial de la sede universitaria.",
+        "semantic_aliases": [
+          "nombre de sede",
+          "campus"
+        ],
+        "categorical_values": [
+          "Bogotá",
+          "Medellín"
+        ]
+      }
+    ]
+  }
+]
