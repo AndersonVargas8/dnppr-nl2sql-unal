@@ -18,3 +18,11 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+
+# IDE, logs y artefactos locales
+.idea/
+.DS_Store
+*.log
+*_backup.html
+results/
+docs/Plantilla Seguimiento Detallado.pdf
