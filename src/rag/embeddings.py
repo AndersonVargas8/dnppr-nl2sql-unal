@@ -77,7 +77,12 @@ class OllamaEmbeddingFunction(EmbeddingFunction[Documents]):
         """Invoca `POST {OLLAMA_BASE_URL}/api/embeddings` para un fragmento de texto."""
         response = requests.post(
             self._endpoint,
-            json={"model": self.model_name, "prompt": text},
+            json={
+                "model": self.model_name,
+                "prompt": text,
+                "keep_alive": -1,
+                "options": {"num_gpu": 0},
+            },
             timeout=self.timeout,
         )
         response.raise_for_status()

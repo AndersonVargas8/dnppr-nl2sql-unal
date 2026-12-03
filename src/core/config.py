@@ -62,7 +62,7 @@ class Settings(BaseSettings):
         description="SLM local especializado en traducción Text-to-SQL",
     )
     SLM_NUM_CTX: int = Field(
-        default=16384,
+        default=8192,
         description="Tamaño de ventana de contexto en tokens para inferencia en Ollama",
     )
     SLM_SYNTHESIS_MODEL: str = Field(
