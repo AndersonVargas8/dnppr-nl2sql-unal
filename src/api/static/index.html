@@ -2,1504 +2,683 @@
 <html lang="es">
 
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sistema Inteligente de Consulta Académica — DNPPr (UNAL)</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#064B71">
+  <meta name="description" content="Sistema de Consulta Académica de la DNPPr, Universidad Nacional de Colombia.">
+  <title>DNPPr | Sistema de Consulta Académica</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { theme: { extend: { colors: { institutional: { DEFAULT: '#064B71', dark: '#043652', light: '#EBF3F7' }, success: { DEFAULT: '#31B4A9', dark: '#1D7A72', light: '#EAF7F6' }, warning: { DEFAULT: '#F8A627', dark: '#A66608', light: '#FEF5E6' }, canvas: '#F8FAFC', line: '#E2E8F0', ink: '#0F172A', muted: '#475569' }, fontFamily: { sans: ['"Ancizar Sans"', 'sans-serif'], mono: ['"JetBrains Mono"', 'monospace'] } } } };</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+  <link href="https://fonts.googleapis.com/css2?family=Ancizar+Sans:ital,wght@0,100..1000;1,100..1000&display=swap"
     rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-    :root {
-      --primary-dark: #1B4332;
-      --primary-green: #2D6A4F;
-      --primary-light: #40916C;
-      --accent-gold: #B68D40;
-      --accent-gold-light: #FBF6EC;
-      --accent-gold-border: #E8D3A2;
-      --bg-slate: #F8FAFC;
-      --card-bg: #FFFFFF;
-      --border-subtle: #E2E8F0;
-      --text-main: #0F172A;
-      --text-muted: #64748B;
-      --success-green: #10B981;
-      --warning-amber: #F59E0B;
-      --error-red: #EF4444;
-      --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
-      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
-      --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
-    }
-
-    * {
-      box-sizing: border-box;
+    [hidden] {
+      display: none !important;
     }
 
     body {
-      margin: 0;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      background-color: var(--bg-slate);
-      color: var(--text-main);
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
+      font-family: 'Ancizar Sans', sans-serif;
     }
 
-    /* Header */
-    header {
-      background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-green) 100%);
-      color: #FFFFFF;
-      padding: 1.1rem 2rem;
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
-      position: sticky;
-      top: 0;
-      z-index: 50;
+    button,
+    textarea,
+    input {
+      font: inherit;
     }
 
-    .header-container {
-      max-width: 1240px;
-      margin: 0 auto;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 1rem;
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid #F8A627;
+      outline-offset: 2px;
     }
 
-    .header-title-area {
-      display: flex;
-      flex-direction: column;
+    .suggestion,
+    .history-item {
+      border-left: 3px solid transparent;
     }
 
-    .brand-title {
-      font-size: 1.28rem;
-      font-weight: 700;
-      letter-spacing: -0.015em;
-      margin: 0;
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
+    .suggestion:hover,
+    .suggestion:focus-visible,
+    .history-item:hover,
+    .history-item:focus-visible {
+      border-left-color: #31B4A9;
+      background: #EBF3F7;
+      color: #064B71;
     }
 
-    .brand-title .brand-shield {
-      background: var(--accent-gold);
-      color: var(--primary-dark);
-      font-size: 0.75rem;
-      font-weight: 800;
-      padding: 0.2rem 0.5rem;
-      border-radius: 4px;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
+    .history-item[aria-current="true"] {
+      border-left-color: #064B71;
+      background: #EBF3F7;
     }
 
-    .brand-subtitle {
-      font-size: 0.84rem;
-      color: #E2E8F0;
-      opacity: 0.9;
-      margin-top: 0.2rem;
+    .role[aria-pressed="true"] {
+      background: #EBF3F7;
+      color: #064B71;
+      border-color: #064B71;
     }
 
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 1.25rem;
+    .tab[aria-selected="true"] {
+      border-color: #064B71;
+      color: #064B71;
     }
 
-    /* Health Indicator */
-    .health-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: 0.35rem 0.75rem;
-      border-radius: 9999px;
-      font-size: 0.78rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .health-badge:hover {
-      background: rgba(255, 255, 255, 0.2);
-    }
-
-    .pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background-color: var(--success-green);
-      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
-      animation: pulse-ring 2s infinite;
-    }
-
-    .pulse-dot.degraded {
-      background-color: var(--warning-amber);
-      box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
-    }
-
-    .pulse-dot.down {
-      background-color: var(--error-red);
-      box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
-      animation: none;
-    }
-
-    @keyframes pulse-ring {
-      0% {
-        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
-      }
-
-      70% {
-        box-shadow: 0 0 0 7px rgba(16, 185, 129, 0);
-      }
-
-      100% {
-        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-      }
-    }
-
-    /* Role Segmented Control */
-    .role-segmented {
-      display: inline-flex;
-      background: rgba(0, 0, 0, 0.24);
-      padding: 0.2rem;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-    }
-
-    .role-btn {
-      background: transparent;
-      border: none;
-      color: #E2E8F0;
-      padding: 0.35rem 0.85rem;
-      border-radius: 6px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-    }
-
-    .role-btn.active {
-      background: #FFFFFF;
-      color: var(--primary-dark);
-      box-shadow: var(--shadow-sm);
-    }
-
-    /* Main Container */
-    main {
-      max-width: 1240px;
-      margin: 1.75rem auto;
-      padding: 0 1.5rem 4rem;
-    }
-
-    /* Card */
-    .card {
-      background: var(--card-bg);
-      border-radius: 12px;
-      padding: 1.5rem;
-      margin-bottom: 1.5rem;
-      border: 1px solid var(--border-subtle);
-      box-shadow: var(--shadow-md);
-      transition: box-shadow 0.2s ease;
-    }
-
-    /* Query Box */
-    .query-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 0.6rem;
-    }
-
-    .query-header label {
-      font-weight: 600;
-      font-size: 0.95rem;
-      color: var(--text-main);
-    }
-
-    .kbd-shortcut {
-      font-size: 0.76rem;
-      color: var(--text-muted);
-      background: #F1F5F9;
-      border: 1px solid var(--border-subtle);
-      padding: 0.2rem 0.45rem;
-      border-radius: 4px;
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    .query-textarea {
-      width: 100%;
-      min-height: 95px;
-      padding: 0.85rem 1rem;
-      font-size: 1rem;
-      font-family: inherit;
-      color: var(--text-main);
-      background: #FFFFFF;
-      border: 1.5px solid var(--border-subtle);
-      border-radius: 8px;
-      resize: vertical;
-      transition: border-color 0.2s, box-shadow 0.2s;
-      outline: none;
-    }
-
-    .query-textarea:focus {
-      border-color: var(--primary-green);
-      box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.15);
-    }
-
-    /* Presets Section */
-    .presets-container {
-      margin-top: 1rem;
-    }
-
-    .preset-group-title {
-      font-size: 0.76rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      font-weight: 700;
-      margin: 0.6rem 0 0.35rem;
-    }
-
-    .preset-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.45rem;
-    }
-
-    .chip {
-      background: #F8FAFC;
-      color: var(--primary-green);
-      border: 1px solid #CBD5E1;
-      border-radius: 6px;
-      padding: 0.35rem 0.7rem;
-      font-size: 0.79rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.3rem;
-    }
-
-    .chip:hover {
-      background: #E8F5E9;
-      border-color: var(--primary-light);
-      color: var(--primary-dark);
-    }
-
-    /* Controls Bar */
-    .query-controls {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 1.25rem;
-      padding-top: 1rem;
-      border-top: 1px solid var(--border-subtle);
-      flex-wrap: wrap;
-      gap: 0.85rem;
-    }
-
-    .toggle-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.86rem;
-      color: var(--text-main);
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .btn-submit {
-      background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-green) 100%);
-      color: #FFFFFF;
-      border: none;
-      border-radius: 8px;
-      padding: 0.7rem 1.6rem;
-      font-size: 0.95rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      box-shadow: 0 2px 4px rgba(27, 67, 50, 0.2);
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-
-    .btn-submit:hover:not(:disabled) {
-      filter: brightness(1.1);
-      box-shadow: 0 4px 8px rgba(27, 67, 50, 0.3);
-    }
-
-    .btn-submit:disabled {
-      opacity: 0.65;
-      cursor: not-allowed;
-    }
-
-    /* Loading Indicator */
-    .loading-card {
-      background: #FFFFFF;
-      border: 1.5px dashed var(--primary-light);
-      border-radius: 12px;
-      padding: 2rem;
-      text-align: center;
-      margin-bottom: 1.5rem;
-    }
-
-    .spinner {
-      width: 42px;
-      height: 42px;
-      border: 4px solid #E2E8F0;
-      border-top: 4px solid var(--primary-green);
-      border-radius: 50%;
-      animation: spin 0.9s linear infinite;
-      margin: 0 auto 1rem;
-    }
-
-    @keyframes spin {
-      0% {
-        transform: rotate(0deg);
-      }
-
-      100% {
-        transform: rotate(360deg);
-      }
-    }
-
-    .loading-phase-text {
-      font-weight: 600;
-      font-size: 1rem;
-      color: var(--primary-dark);
-      margin: 0;
-      min-height: 1.5rem;
-      transition: opacity 0.2s ease;
-    }
-
-    .loading-subtext {
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      margin-top: 0.4rem;
-    }
-
-    /* Clarification Card */
-    .clarification-card {
-      background: var(--accent-gold-light);
-      border: 1.5px solid var(--accent-gold-border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      margin-bottom: 1.5rem;
-      box-shadow: var(--shadow-sm);
-    }
-
-    .clarification-header {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      color: #8C6B1B;
-      font-weight: 700;
-      font-size: 1.05rem;
-      margin-bottom: 0.6rem;
-    }
-
-    .clarification-message {
-      font-size: 0.92rem;
-      color: #4A3B18;
-      margin-bottom: 1rem;
-    }
-
-    .clarification-options {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.6rem;
-    }
-
-    .clarification-btn {
-      background: #FFFFFF;
-      border: 1.5px solid var(--accent-gold);
-      color: #694F12;
-      padding: 0.6rem 1rem;
-      border-radius: 8px;
-      font-size: 0.86rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      display: inline-flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.2rem;
-      text-align: left;
-    }
-
-    .clarification-btn:hover {
-      background: var(--accent-gold);
-      color: #FFFFFF;
-      box-shadow: var(--shadow-sm);
-    }
-
-    .clarification-btn-sub {
-      font-size: 0.72rem;
-      opacity: 0.85;
-      font-weight: 400;
-    }
-
-    .clarification-btn-none {
-      border: 1.5px dashed #94a3b8;
-      background: #f8fafc;
+    .tab[aria-selected="false"] {
+      border-color: transparent;
       color: #475569;
     }
 
-    .clarification-btn-none:hover {
-      background: #e2e8f0;
-      color: #0f172a;
-      border-color: #64748b;
+    #query-form {
+      padding: 1.5rem;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      background: #fff;
     }
 
-    .badge-code {
-      display: inline-block;
-      padding: 0.15rem 0.45rem;
-      font-size: 0.72rem;
-      font-family: monospace;
-      font-weight: 700;
-      border-radius: 4px;
-      background: #e0e7ff;
-      color: #3730a3;
-      margin-left: 0.4rem;
+    #question,
+    #filter {
+      border-radius: 8px;
+      transition: border-color 150ms ease, background-color 150ms ease;
     }
 
-    .clarification-badge-none {
-      display: inline-block;
-      padding: 0.15rem 0.45rem;
-      font-size: 0.72rem;
-      font-weight: 600;
-      border-radius: 4px;
-      background: #f1f5f9;
-      color: #64748b;
-      margin-left: 0.4rem;
+    #question:focus,
+    #filter:focus {
+      outline: 2px solid #064B71;
+      outline-offset: 1px;
     }
 
-    /* Results Header Badges */
-    .result-badges {
-      display: flex;
-      gap: 0.6rem;
-      flex-wrap: wrap;
-      margin-bottom: 1.25rem;
+    #submit,
+    #export,
+    #copy-sql,
+    #mobile-menu,
+    #mobile-history,
+    #clear-history {
+      border-radius: 8px;
+      transition: background-color 150ms ease, border-color 150ms ease;
     }
 
-    .badge-pill {
-      background: #F1F5F9;
-      border: 1px solid var(--border-subtle);
-      border-radius: 9999px;
-      padding: 0.25rem 0.75rem;
-      font-size: 0.8rem;
-      color: #334155;
-      font-weight: 500;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
+    .role:first-child {
+      border-radius: 8px 0 0 8px;
     }
 
-    .badge-pill strong {
-      color: var(--primary-dark);
-    }
-
-    .badge-pill.success {
-      background: #ECFDF5;
-      border-color: #A7F3D0;
-      color: #065F46;
-    }
-
-    /* Section Headers */
-    .section-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: var(--primary-dark);
-      margin: 0 0 0.85rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    /* Executive Synthesis Card */
-    .synthesis-box {
-      background: #F8FAF7;
-      border-left: 4.5px solid var(--primary-green);
+    .role:last-child {
       border-radius: 0 8px 8px 0;
-      padding: 1.15rem 1.4rem;
-      font-size: 0.95rem;
-      line-height: 1.65;
-      color: #1E293B;
-      white-space: pre-line;
     }
 
-    /* Data Table Card */
-    .table-toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 0.85rem;
-      flex-wrap: wrap;
-      gap: 0.75rem;
+    #health-panel,
+    #loading,
+    #error-banner,
+    #clarification,
+    #results>section,
+    #audit {
+      border-radius: 12px;
     }
 
-    .table-search {
-      padding: 0.45rem 0.85rem;
-      font-size: 0.85rem;
-      border: 1px solid var(--border-subtle);
-      border-radius: 6px;
-      width: 260px;
-      outline: none;
-    }
-
-    .table-search:focus {
-      border-color: var(--primary-green);
-    }
-
-    .btn-export {
-      background: #FFFFFF;
-      border: 1px solid var(--border-subtle);
-      color: var(--text-main);
-      padding: 0.45rem 0.9rem;
-      border-radius: 6px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      transition: all 0.15s ease;
-    }
-
-    .btn-export:hover {
-      background: #F8FAFC;
-      border-color: #CBD5E1;
-      color: var(--primary-dark);
-    }
-
-    .table-responsive {
-      overflow-x: auto;
-      max-height: 440px;
-      border: 1px solid var(--border-subtle);
+    #clarification-options button {
       border-radius: 8px;
     }
 
-    table.data-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.86rem;
-      text-align: left;
-    }
-
-    table.data-table th {
-      background: #F8FAFC;
-      color: #475569;
-      font-weight: 600;
-      padding: 0.65rem 0.95rem;
-      border-bottom: 2px solid var(--border-subtle);
-      position: sticky;
-      top: 0;
-      z-index: 10;
-    }
-
-    table.data-table td {
-      padding: 0.65rem 0.95rem;
-      border-bottom: 1px solid #F1F5F9;
-      color: #1E293B;
-    }
-
-    table.data-table tr:hover td {
-      background: #F8FAFC;
-    }
-
-    /* SQL Block */
-    .sql-container {
-      position: relative;
-    }
-
-    pre.sql-code {
-      background: #0F172A;
-      color: #A7F3D0;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.85rem;
-      padding: 1.15rem 1.25rem;
-      border-radius: 8px;
-      overflow-x: auto;
-      line-height: 1.5;
-      margin: 0;
-    }
-
-    .btn-copy-sql {
-      position: absolute;
-      top: 0.75rem;
-      right: 0.75rem;
-      background: rgba(255, 255, 255, 0.15);
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      color: #FFFFFF;
-      padding: 0.3rem 0.65rem;
-      border-radius: 5px;
-      font-size: 0.75rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.15s ease;
-    }
-
-    .btn-copy-sql:hover {
-      background: rgba(255, 255, 255, 0.25);
-    }
-
-    /* Observability & Technical Audit Panel (Tabs) */
-    .audit-panel {
-      border: 1.5px solid #CBD5E1;
-      background: #FFFFFF;
-    }
-
-    .audit-tabs {
-      display: flex;
-      border-bottom: 1px solid var(--border-subtle);
-      gap: 0.5rem;
-      overflow-x: auto;
-      margin-bottom: 1.25rem;
-    }
-
-    .tab-btn {
-      background: transparent;
-      border: none;
-      border-bottom: 2.5px solid transparent;
-      color: var(--text-muted);
-      font-weight: 600;
-      font-size: 0.85rem;
-      padding: 0.6rem 0.9rem;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      white-space: nowrap;
-    }
-
-    .tab-btn:hover {
-      color: var(--primary-green);
-    }
-
-    .tab-btn.active {
-      color: var(--primary-dark);
-      border-bottom-color: var(--primary-green);
-    }
-
-    .tab-content {
-      display: none;
-    }
-
-    .tab-content.active {
-      display: block;
-    }
-
-    /* Audit Phase Components */
-    .metric-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 1rem;
-      margin-bottom: 1.25rem;
-    }
-
-    .metric-card {
-      background: #F8FAFC;
-      border: 1px solid var(--border-subtle);
-      border-radius: 8px;
-      padding: 0.85rem 1rem;
-    }
-
-    .metric-card-label {
-      font-size: 0.74rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-    }
-
-    .metric-card-val {
-      font-size: 1.25rem;
-      font-weight: 700;
-      color: var(--primary-dark);
-      margin-top: 0.2rem;
-    }
-
-    .metric-card-sub {
-      font-size: 0.74rem;
-      color: var(--text-muted);
-      margin-top: 0.15rem;
-    }
-
-    .audit-list {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-    }
-
-    .audit-list li {
-      padding: 0.5rem 0.75rem;
-      border-bottom: 1px solid #F1F5F9;
-      font-size: 0.84rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .audit-list li:last-child {
-      border-bottom: none;
-    }
-
-    /* Timeline */
-    .timeline {
-      position: relative;
-      padding-left: 1.5rem;
-      margin-top: 0.75rem;
-    }
-
-    .timeline::before {
-      content: '';
-      position: absolute;
-      left: 6px;
-      top: 5px;
-      bottom: 5px;
-      width: 2px;
-      background: #E2E8F0;
-    }
-
-    .timeline-item {
-      position: relative;
-      margin-bottom: 1rem;
-    }
-
-    .timeline-dot {
-      position: absolute;
-      left: -1.5rem;
-      top: 3px;
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: var(--primary-green);
-      border: 2px solid #FFFFFF;
-      box-shadow: 0 0 0 1px #CBD5E1;
-    }
-
-    .timeline-dot.error {
-      background: var(--error-red);
-    }
-
-    .timeline-body {
-      background: #F8FAFC;
-      border: 1px solid var(--border-subtle);
-      border-radius: 6px;
-      padding: 0.75rem 1rem;
-      font-size: 0.84rem;
-    }
-
-    /* Latency Bars */
-    .latency-bar-container {
-      margin-bottom: 0.85rem;
-    }
-
-    .latency-bar-header {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.82rem;
-      font-weight: 500;
-      margin-bottom: 0.25rem;
-    }
-
-    .latency-bar-bg {
-      background: #E2E8F0;
-      border-radius: 9999px;
-      height: 8px;
+    #results>section,
+    #audit {
       overflow: hidden;
     }
 
-    .latency-bar-fill {
-      background: var(--primary-green);
-      height: 100%;
-      border-radius: 9999px;
-      transition: width 0.4s ease;
+    #audit pre {
+      border-radius: 8px;
     }
 
-    .hidden {
-      display: none !important;
+    .suggestion,
+    .history-item {
+      border-radius: 0 8px 8px 0;
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .sql-keyword {
+      color: #8fc9e5;
+      font-weight: 600;
+    }
+
+    .sql-string {
+      color: #f0cd8a;
+    }
+
+    .sql-number {
+      color: #91d7cf;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    @media (min-width: 1024px) {
+
+      #sidebar,
+      #history-sidebar {
+        display: block !important;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      *,
+      *::before,
+      *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+      }
     }
   </style>
 </head>
 
-<body>
-
-  <!-- Header -->
-  <header>
-    <div class="header-container">
-      <div class="header-title-area">
-        <h1 class="brand-title">
-          <span class="brand-shield">UNAL</span>
-          Sistema Inteligente de Consulta Académica — DNPPr
-        </h1>
-        <div class="brand-subtitle">
-          Dirección Nacional de Programas Curriculares de Pregrado · Universidad Nacional de Colombia
-        </div>
+<body class="min-h-screen bg-canvas text-ink antialiased">
+  <header class="sticky top-0 z-30 border-b border-institutional-dark bg-institutional text-white">
+    <div class="flex min-h-14 items-center justify-between gap-4 px-4 sm:px-6">
+      <div class="flex min-w-0 items-center gap-3">
+        <button id="mobile-menu" type="button" class="border border-white/50 px-2 py-1 text-sm lg:hidden"
+          aria-controls="sidebar" aria-expanded="false" aria-label="Abrir consultas frecuentes">☰</button>
+        <p class="text-sm font-semibold tracking-tight sm:text-base">DNPPr <span
+            class="px-1 font-normal text-white/70">|</span> Sistema de Consulta Académica</p>
       </div>
-
-      <div class="header-actions">
-        <!-- Live Health Badge -->
-        <div class="health-badge" id="healthBadge" onclick="checkHealth(true)"
-          title="Estado de subsistemas locales (MariaDB, ChromaDB, Ollama)">
-          <div class="pulse-dot" id="healthDot"></div>
-          <span id="healthText">Verificando...</span>
-        </div>
-
-        <!-- Role Segmented Control -->
-        <div class="role-segmented">
-          <button id="roleDirectivoBtn" class="role-btn" onclick="setRole('directivo')">
-            👔 Directivo
-          </button>
-          <button id="roleAuditorBtn" class="role-btn active" onclick="setRole('auditor')">
-            🔍 Auditor
-          </button>
+      <div class="flex items-center gap-3 shrink-0">
+        <button id="mobile-history" type="button"
+          class="border border-white/50 px-2.5 py-1 text-xs font-medium lg:hidden" aria-controls="history-sidebar"
+          aria-expanded="false">Historial</button>
+        <div class="relative">
+          <button id="health-toggle" type="button" aria-expanded="false" aria-controls="health-panel"
+            class="flex items-center gap-2 py-2 text-xs font-medium text-white hover:underline"><span id="health-dot"
+              class="h-2 w-2 rounded-full bg-warning"></span><span id="health-label"
+              class="hidden sm:inline">Comprobando estado</span><span class="sm:hidden">Estado</span><span
+              aria-hidden="true">⌄</span></button>
+          <div id="health-panel" hidden
+            class="absolute right-0 top-full z-40 w-72 border border-line bg-white p-4 text-left text-xs leading-5 text-muted"
+            aria-live="polite"></div>
         </div>
       </div>
     </div>
   </header>
-
-  <main>
-    <!-- Query Box Card -->
-    <section class="card">
-      <div class="query-header">
-        <label for="questionInput">Formula tu consulta curricular o institucional en lenguaje natural:</label>
-        <span class="kbd-shortcut">Ctrl + Enter para enviar</span>
+  <div class="lg:flex">
+    <aside id="sidebar" hidden
+      class="w-full shrink-0 border-b border-line bg-white lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:w-[250px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
+      <div class="border-b border-line px-5 py-5">
+        <h2 class="text-sm font-bold text-institutional">Consultas frecuentes</h2>
       </div>
-      <textarea id="questionInput" class="query-textarea"
-        placeholder="Ej. ¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?"></textarea>
-
-      <!-- Presets categorized -->
-      <div class="presets-container">
-        <div class="preset-group-title">Consultas Rápidas por Área Temática</div>
-        <div class="preset-chips">
-          <span class="chip"
-            onclick="applyPreset('¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?')">
-            📊 Matriculados por Sede (2025-1S)
-          </span>
-          <span class="chip" onclick="applyPreset('egresados en el periodo 2024-ii por sede y facultad')">
-            🎓 Egresados 2021-2S por Facultad
-          </span>
-          <span class="chip"
-            onclick="applyPreset('¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?')">
-            🌱 Estudiantes Activos PAES
-          </span>
-          <span class="chip"
-            onclick="applyPreset('¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?')">
-            📈 Promedio PAPA PEAMA Orinoquía
-          </span>
-          <span class="chip"
-            onclick="applyPreset('¿Cuántos programas curriculares activos hay por cada nivel académico (columna nivel), ordenados de mayor a menor?')">
-            🏛️ Programas por Nivel Curricular
-          </span>
-          <span class="chip"
-            onclick="applyPreset('¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal \'Reserva de cupo.\'?')">
-            🔒 Causal Reserva de Cupo
-          </span>
-          <span class="chip" onclick="applyPreset('cuántos matriculados hay en estadística')">
-            ⚡ Desambiguación Estadística
-          </span>
-        </div>
-      </div>
-
-      <!-- Controls -->
-      <div class="query-controls">
-        <label class="toggle-label">
-          <input type="checkbox" id="synthCheck" checked />
-          <span>Generar síntesis narrativa institucional (Llama-3.2:3B)</span>
-        </label>
-        <button id="submitBtn" class="btn-submit" onclick="submitQuery()">
-          <span id="submitBtnIcon">🚀</span>
-          <span id="submitBtnLabel">Ejecutar Consulta</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Loading State Card -->
-    <section id="loadingCard" class="loading-card hidden">
-      <div class="spinner"></div>
-      <p id="loadingPhaseText" class="loading-phase-text">Iniciando orquestación Text-to-SQL...</p>
-      <div class="loading-subtext">Procesando sobre modelos SLM locales sin salida externa de datos</div>
-    </section>
-
-    <!-- Clarification Card (Human-in-the-Loop) -->
-    <section id="clarificationCard" class="clarification-card hidden">
-      <div class="clarification-header">
-        <span>⚠️</span>
-        <span>Ambigüedad Académica Detectada</span>
-      </div>
-      <div id="clarificationMsg" class="clarification-message"></div>
-      <div id="clarificationOptions" class="clarification-options"></div>
-    </section>
-
-    <!-- Results Section -->
-    <section id="resultsSection" class="hidden">
-      <!-- Result Badges -->
-      <div class="result-badges" id="resultBadges"></div>
-
-      <!-- Executive Synthesis -->
-      <div class="card" id="synthesisCard">
-        <h3 class="section-title">Síntesis Ejecutiva Institucional</h3>
-        <div id="synthesisOutput" class="synthesis-box"></div>
-      </div>
-
-      <!-- Data Table -->
-      <div class="card">
-        <div class="table-toolbar">
-          <h3 class="section-title" style="margin: 0;">
-            Datos Recuperados (<span id="rowCountLabel">0</span> filas)
-          </h3>
-          <div style="display: flex; gap: 0.5rem; align-items: center;">
-            <input type="text" id="tableFilterInput" class="table-search" placeholder="Filtrar filas en tiempo real..."
-              oninput="filterTableRows()" />
-            <button class="btn-export" onclick="exportTableToCSV()">
-              📥 Exportar CSV
-            </button>
+      <nav id="suggestions" class="pb-5 pt-2" aria-label="Consultas frecuentes"></nav>
+    </aside>
+    <main class="min-w-0 flex-1">
+      <div class="mx-auto max-w-5xl px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
+        <div class="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-[.12em] text-muted">Universidad Nacional de Colombia /
+              DNPPr</p>
+            <h1 class="mt-2 text-2xl font-semibold tracking-tight text-institutional sm:text-3xl">Consulta académica
+            </h1>
+          </div>
+          <div><span id="role-label" class="block text-xs font-semibold text-muted">Perfil de visualización</span>
+            <div class="mt-2 flex" aria-labelledby="role-label"><button type="button" data-role="directivo"
+                aria-pressed="false"
+                class="role border border-line bg-white px-3 py-2 text-xs font-semibold text-muted">Directivo</button><button
+                type="button" data-role="auditor" aria-pressed="true"
+                class="role -ml-px border border-line bg-white px-3 py-2 text-xs font-semibold text-muted">Auditor</button>
+            </div>
           </div>
         </div>
-        <div class="table-responsive" id="tableContainer"></div>
-      </div>
-
-      <!-- SQL Query (Audited) -->
-      <div class="card" id="sqlCard">
-        <div class="section-title">
-          <span>Sentencia SQL Auditada (MariaDB Read-Only)</span>
-        </div>
-        <div class="sql-container">
-          <button class="btn-copy-sql" id="copySqlBtn" onclick="copySQLToClipboard()">Copiar SQL</button>
-          <pre id="sqlOutput" class="sql-code"></pre>
-        </div>
-      </div>
-
-      <!-- Observability & Technical Audit Panel (Auditor Role Exclusive) -->
-      <div class="card audit-panel" id="auditPanel">
-        <div class="section-title">
-          <span>🔍 Panel de Observabilidad y Auditoría Técnica del Pipeline</span>
-          <span style="font-size: 0.78rem; font-weight: 500; color: var(--text-muted);">Auditor / Analista</span>
-        </div>
-
-        <!-- Audit Tabs -->
-        <div class="audit-tabs">
-          <button class="tab-btn active" onclick="switchAuditTab('tab-schema')">1. Schema-Linking</button>
-          <button class="tab-btn" onclick="switchAuditTab('tab-grounding')">2. Value Grounding</button>
-          <button class="tab-btn" onclick="switchAuditTab('tab-ast')">3. Auditoría AST</button>
-          <button class="tab-btn" onclick="switchAuditTab('tab-timeline')">4. Auto-Corrección</button>
-          <button class="tab-btn" onclick="switchAuditTab('tab-perf')">5. Desglose Latencia</button>
-        </div>
-
-        <!-- Tab 1: Schema-Linking -->
-        <div id="tab-schema" class="tab-content active">
-          <div class="metric-grid">
-            <div class="metric-card">
-              <div class="metric-card-label">Reducción de Esquema</div>
-              <div class="metric-card-val" id="schemaReducPct">0%</div>
-              <div class="metric-card-sub" id="schemaTableCounts">0 de 25 tablas</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-card-label">Tablas Puente (NetworkX)</div>
-              <div class="metric-card-val" id="bridgeCount">0</div>
-              <div class="metric-card-sub">Inyectadas para conexidad</div>
-            </div>
+        <form id="query-form" class="mt-7" aria-label="Formulario de consulta académica">
+          <label for="question" class="block text-sm font-semibold text-ink">Pregunta</label>
+          <div class="mt-2 flex flex-col gap-3 sm:flex-row sm:items-stretch">
+            <textarea id="question" rows="3" minlength="3" required
+              placeholder="Escribe tu pregunta sobre información académica"
+              class="min-h-24 w-full resize-y border border-slate-300 bg-white px-4 py-3 text-sm leading-6 text-ink placeholder:text-muted focus:border-institutional"></textarea>
+            <button id="submit" type="submit"
+              class="shrink-0 self-start bg-institutional px-7 py-3 text-sm font-semibold text-white hover:bg-institutional-dark disabled:cursor-not-allowed disabled:opacity-60 sm:self-end">Consultar</button>
           </div>
-          <p style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.4rem;">Puntajes Vectoriales ChromaDB
-            (BGE-M3):</p>
-          <ul class="audit-list" id="vectorCandidatesList"></ul>
-          <p style="font-size: 0.85rem; font-weight: 600; margin: 1rem 0 0.4rem;">Subgrafo Final Serializado al SLM:</p>
-          <div id="finalSubgraphList" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
-        </div>
-
-        <!-- Tab 2: Value Grounding -->
-        <div id="tab-grounding" class="tab-content">
-          <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0;">
-            Resolución determinista de identidades y abreviaturas universitarias contra MariaDB:
-          </p>
-          <ul class="audit-list" id="valueGroundingList"></ul>
-        </div>
-
-        <!-- Tab 3: AST Security Audit -->
-        <div id="tab-ast" class="tab-content">
-          <div class="metric-grid">
-            <div class="metric-card">
-              <div class="metric-card-label">Nodo Raíz AST</div>
-              <div class="metric-card-val" id="astRootNode">Select</div>
-              <div class="metric-card-sub">SQLGlot MariaDB</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-card-label">Anti-PII Enforcement</div>
-              <div class="metric-card-val" style="color: var(--success-green);">Aprobado</div>
-              <div class="metric-card-sub">Sin nombres ni identificaciones</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-card-label">Cláusula Límite</div>
-              <div class="metric-card-val" style="color: var(--success-green);">Activa</div>
-              <div class="metric-card-sub">Protección contra DoS</div>
-            </div>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-3"><label
+              class="flex items-center gap-2 text-xs text-muted"><input id="synthesize" type="checkbox" checked
+                class="h-4 w-4 accent-institutional">Generar síntesis narrativa institucional
+              (Llama-3.2:3B)</label><span class="text-xs text-muted">Ctrl / ⌘ + Enter</span></div>
+        </form>
+        <section id="loading" hidden
+          class="mt-5 border border-line border-l-4 border-l-institutional bg-white p-4 text-sm" role="status"
+          aria-live="polite">
+          <div class="flex items-center justify-between gap-3 border-b border-line pb-2.5">
+            <span id="loading-title" class="text-xs font-bold uppercase tracking-wider text-institutional">Ejecución del
+              pipeline en tiempo real</span>
+            <span id="loading-total" class="font-mono text-xs text-muted">0.0 s</span>
           </div>
-          <div style="font-size: 0.85rem; margin-top: 0.75rem;">
-            <p style="margin: 0.25rem 0;"><strong>Tablas validadas por el AST:</strong> <span id="astTablesVal"
-                class="kbd-shortcut"></span></p>
-            <p style="margin: 0.25rem 0;"><strong>Columnas inspeccionadas:</strong> <span id="astColsVal"
-                class="kbd-shortcut" style="word-break: break-all;"></span></p>
-          </div>
+          <ol id="stage-list" class="mt-3 flex flex-col gap-2"></ol>
+        </section>
+        <div id="error-banner" hidden
+          class="mt-5 flex items-start justify-between gap-4 border border-warning border-l-[3px] bg-warning-light px-4 py-3 text-sm text-ink"
+          role="alert">
+          <div><strong class="text-warning-dark">No fue posible completar la consulta</strong>
+            <p id="error-message" class="mt-1 whitespace-pre-line leading-6"></p>
+          </div><button id="error-close" type="button" class="px-1 font-semibold text-warning-dark"
+            aria-label="Cerrar error">×</button>
         </div>
-
-        <!-- Tab 4: Self-Correction Timeline -->
-        <div id="tab-timeline" class="tab-content">
-          <div class="timeline" id="attemptsTimeline"></div>
-        </div>
-
-        <!-- Tab 5: Performance Breakdown -->
-        <div id="tab-perf" class="tab-content">
-          <div class="metric-grid">
-            <div class="metric-card">
-              <div class="metric-card-label">Latencia Total</div>
-              <div class="metric-card-val" id="perfTotalLat">0 ms</div>
-              <div class="metric-card-sub">End-to-End</div>
-            </div>
-          </div>
-          <div id="latencyBarsContainer"></div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <script>
-    // App State
-    let currentRole = 'auditor'; // 'directivo' | 'auditor'
-    let currentQueryResponse = null;
-    let loadingInterval = null;
-    let healthInterval = null;
-
-    // Loading phase messages
-    const LOADING_PHASES = [
-      'Vinculando esquema en grafo relacional (ChromaDB + NetworkX)...',
-      'Sondeando catálogos oficiales (Active Value Grounding)...',
-      'Generando SQL determinista con Qwen2.5-Coder:7B...',
-      'Auditando seguridad estática AST con SQLGlot...',
-      'Ejecutando en MariaDB bajo rol dnppr_readonly...',
-      'Sintetizando informe administrativo con Llama-3.2:3B...'
-    ];
-
-    // Initialization
-    window.addEventListener('DOMContentLoaded', () => {
-      checkHealth();
-      healthInterval = setInterval(checkHealth, 15000);
-
-      // Keyboard shortcut Ctrl+Enter / Cmd+Enter
-      document.getElementById('questionInput').addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-          e.preventDefault();
-          submitQuery();
-        }
-      });
-    });
-
-    // Role Switching
-    function setRole(role) {
-      currentRole = role;
-      document.getElementById('roleDirectivoBtn').classList.toggle('active', role === 'directivo');
-      document.getElementById('roleAuditorBtn').classList.toggle('active', role === 'auditor');
-
-      // Update UI components visibility if results are showing
-      applyRoleVisibility();
-    }
-
-    function applyRoleVisibility() {
-      const isAuditor = (currentRole === 'auditor');
-      const auditPanel = document.getElementById('auditPanel');
-      if (auditPanel) {
-        auditPanel.classList.toggle('hidden', !isAuditor || !currentQueryResponse || !currentQueryResponse.pipeline_trace);
-      }
-    }
-
-    // Health Check
-    async function checkHealth(manual = false) {
-      const dot = document.getElementById('healthDot');
-      const text = document.getElementById('healthText');
-      try {
-        const res = await fetch('/api/v1/health');
-        const data = await res.json();
-        if (data.status === 'healthy') {
-          dot.className = 'pulse-dot';
-          text.textContent = 'Servicios En Línea';
-        } else {
-          dot.className = 'pulse-dot degraded';
-          text.textContent = 'Servicios Degradados';
-        }
-        if (manual) {
-          const comp = data.components || {};
-          alert(`Estado del Sistema:\n- MariaDB: ${comp.mariadb?.status || 'N/A'}\n- ChromaDB: ${comp.chromadb?.status || 'N/A'} (${comp.chromadb?.indexed_tables || 0} tablas)\n- Ollama: ${comp.ollama?.status || 'N/A'}`);
-        }
-      } catch (err) {
-        dot.className = 'pulse-dot down';
-        text.textContent = 'Sin Conexión';
-      }
-    }
-
-    // Preset helper
-    function applyPreset(query) {
-      const input = document.getElementById('questionInput');
-      input.value = query;
-      input.focus();
-    }
-
-    // Main Query Submission
-    async function submitQuery(contextMemory = null) {
-      const question = document.getElementById('questionInput').value.trim();
-      const synthesize_answer = document.getElementById('synthCheck').checked;
-      if (!question) return;
-
-      const submitBtn = document.getElementById('submitBtn');
-      const submitLabel = document.getElementById('submitBtnLabel');
-      const submitIcon = document.getElementById('submitBtnIcon');
-      const loadingCard = document.getElementById('loadingCard');
-      const resultsSection = document.getElementById('resultsSection');
-      const clarifCard = document.getElementById('clarificationCard');
-
-      // UI state loading
-      submitBtn.disabled = true;
-      submitLabel.textContent = 'Procesando...';
-      submitIcon.textContent = '⏳';
-      loadingCard.classList.remove('hidden');
-      resultsSection.classList.add('hidden');
-      clarifCard.classList.add('hidden');
-
-      // Progress animation
-      let phaseIdx = 0;
-      const phaseElem = document.getElementById('loadingPhaseText');
-      phaseElem.textContent = LOADING_PHASES[0];
-      loadingInterval = setInterval(() => {
-        phaseIdx = (phaseIdx + 1) % LOADING_PHASES.length;
-        phaseElem.textContent = LOADING_PHASES[phaseIdx];
-      }, 2400);
-
-      try {
-        const payload = {
-          question,
-          synthesize_answer,
-          role: currentRole
-        };
-        if (contextMemory) {
-          payload.context_memory = contextMemory;
-          payload.skip_clarification = true;
-        }
-
-        const res = await fetch('/api/v1/query', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-
-        const data = await res.json();
-        clearInterval(loadingInterval);
-        loadingCard.classList.add('hidden');
-
-        if (!res.ok) {
-          alert('Error en el pipeline Text-to-SQL: ' + (data.detail || JSON.stringify(data)));
-          return;
-        }
-
-        currentQueryResponse = data;
-
-        // Check if clarification is required
-        if (data.needs_clarification && data.clarification) {
-          renderClarificationCard(data.clarification);
-          return;
-        }
-
-        renderResults(data);
-      } catch (err) {
-        clearInterval(loadingInterval);
-        loadingCard.classList.add('hidden');
-        alert('Error de comunicación con el backend: ' + err.message);
-      } finally {
-        submitBtn.disabled = false;
-        submitLabel.textContent = 'Ejecutar Consulta';
-        submitIcon.textContent = '🚀';
-      }
-    }
-
-    // Render Clarification Card
-    function renderClarificationCard(clarification) {
-      const clarifCard = document.getElementById('clarificationCard');
-      const msgElem = document.getElementById('clarificationMsg');
-      const optsElem = document.getElementById('clarificationOptions');
-
-      msgElem.textContent = clarification.message;
-      optsElem.innerHTML = '';
-
-      clarification.options.forEach(opt => {
-        const btn = document.createElement('button');
-        if (opt.is_none_of_above) {
-          btn.className = 'clarification-btn clarification-btn-none';
-          btn.innerHTML = `
-            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-              <span style="font-weight: 600;">🚫 ${opt.label}</span>
-              <span class="clarification-badge-none">Búsqueda libre</span>
-            </div>
-            <span class="clarification-btn-sub">Continuar con búsqueda descriptiva general sin restringir por código</span>
-          `;
-        } else {
-          btn.className = 'clarification-btn';
-          btn.innerHTML = `
-            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-              <span style="font-weight: 600;">${opt.label}</span>
-              ${opt.code ? `<span class="badge-code">${opt.code}</span>` : ''}
-            </div>
-            <span class="clarification-btn-sub">Clic para ejecutar consulta precisa con código ${opt.code || ''}</span>
-          `;
-        }
-        btn.onclick = () => {
-          document.getElementById('questionInput').value = opt.rephrased_question;
-          const contextMemory = {
-            previous_question: clarification.original_question,
-            selected_code: opt.code,
-            entity_id: opt.entity_id,
-            entity_type: opt.entity_type,
-            entity_name: opt.entity_name,
-            is_none_of_above: opt.is_none_of_above,
-          };
-          submitQuery(contextMemory);
-        };
-        optsElem.appendChild(btn);
-      });
-
-      clarifCard.classList.remove('hidden');
-      clarifCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-
-    // Render Full Results
-    function renderResults(data) {
-      const resultsSection = document.getElementById('resultsSection');
-      resultsSection.classList.remove('hidden');
-
-      // 1. Result Badges
-      const badgesContainer = document.getElementById('resultBadges');
-      badgesContainer.innerHTML = `
-        <span class="badge-pill success">
-          <strong>Latencia Total:</strong> ${data.latency_ms.toFixed(0)} ms
-        </span>
-        <span class="badge-pill">
-          <strong>Intentos:</strong> ${data.attempts.length}
-        </span>
-        <span class="badge-pill">
-          <strong>Subgrafo:</strong> ${data.retrieved_tables.length} tablas conexas
-        </span>
-        <span class="badge-pill">
-          <strong>Filas:</strong> ${data.row_count} registros
-        </span>
-      `;
-
-      // 2. Synthesis
-      const synthElem = document.getElementById('synthesisOutput');
-      synthElem.textContent = data.natural_language_answer || 'Síntesis narrativa desactivada para esta ejecución.';
-
-      // 3. Table Rows
-      renderTable(data.columns, data.rows);
-
-      // 4. SQL
-      document.getElementById('sqlOutput').textContent = data.sql || '-- Sin sentencia SQL generada';
-
-      // 5. Observability Panel (Auditor Role)
-      if (currentRole === 'auditor' && data.pipeline_trace) {
-        renderObservabilityPanel(data.pipeline_trace, data.attempts, data.retrieved_tables, data.latency_ms);
-      }
-      applyRoleVisibility();
-
-      resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-
-    // Table Rendering
-    function renderTable(columns, rows) {
-      document.getElementById('rowCountLabel').textContent = rows ? rows.length : 0;
-      const container = document.getElementById('tableContainer');
-      document.getElementById('tableFilterInput').value = '';
-
-      if (!rows || rows.length === 0) {
-        container.innerHTML = '<p style="padding: 1.5rem; color: var(--text-muted); text-align: center;">La consulta no devolvió filas.</p>';
-        return;
-      }
-
-      const headers = columns.map(c => `<th>${escapeHtml(c)}</th>`).join('');
-      const body = rows.map(r => {
-        const cells = columns.map(c => `<td>${escapeHtml(String(r[c] ?? ''))}</td>`).join('');
-        return `<tr>${cells}</tr>`;
-      }).join('');
-
-      container.innerHTML = `
-        <table class="data-table" id="mainDataTable">
-          <thead><tr>${headers}</tr></thead>
-          <tbody>${body}</tbody>
-        </table>
-      `;
-    }
-
-    // Client-side quick filter
-    function filterTableRows() {
-      const term = document.getElementById('tableFilterInput').value.toLowerCase();
-      const table = document.getElementById('mainDataTable');
-      if (!table) return;
-
-      const rows = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
-      for (let i = 0; i < rows.length; i++) {
-        const text = rows[i].textContent.toLowerCase();
-        rows[i].style.display = text.includes(term) ? '' : 'none';
-      }
-    }
-
-    // CSV Export
-    function exportTableToCSV() {
-      if (!currentQueryResponse || !currentQueryResponse.rows || currentQueryResponse.rows.length === 0) {
-        alert('No hay datos disponibles para exportar.');
-        return;
-      }
-      const cols = currentQueryResponse.columns;
-      const rows = currentQueryResponse.rows;
-
-      const csvLines = [];
-      csvLines.push(cols.map(c => `"${c.replace(/"/g, '""')}"`).join(','));
-
-      rows.forEach(r => {
-        const line = cols.map(c => {
-          const val = r[c] ?? '';
-          return `"${String(val).replace(/"/g, '""')}"`;
-        }).join(',');
-        csvLines.push(line);
-      });
-
-      const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', `consulta_dnppr_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    }
-
-    // Copy SQL
-    function copySQLToClipboard() {
-      const sql = document.getElementById('sqlOutput').textContent;
-      navigator.clipboard.writeText(sql).then(() => {
-        const btn = document.getElementById('copySqlBtn');
-        const orig = btn.textContent;
-        btn.textContent = '¡Copiado!';
-        setTimeout(() => { btn.textContent = orig; }, 2000);
-      });
-    }
-
-    // Observability Tab Switcher
-    function switchAuditTab(tabId) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-
-      event.target.classList.add('active');
-      document.getElementById(tabId).classList.add('active');
-    }
-
-    // Render Observability Details
-    function renderObservabilityPanel(trace, attempts, retrievedTables, totalLatency) {
-      // Tab 1: Schema-Linking
-      document.getElementById('schemaReducPct').textContent = `${trace.schema_reduction_pct.toFixed(1)}%`;
-      document.getElementById('schemaTableCounts').textContent = `${retrievedTables.length} de 25 tablas en subgrafo`;
-      document.getElementById('bridgeCount').textContent = trace.bridge_tables.length;
-
-      const vcList = document.getElementById('vectorCandidatesList');
-      vcList.innerHTML = trace.vector_candidates.map(vc => `
-        <li>
-          <span><strong>${vc.table}</strong></span>
-          <span class="kbd-shortcut">${(vc.similarity * 100).toFixed(1)}% similitud</span>
-        </li>
-      `).join('') || '<li>Sin candidatos vectoriales directos</li>';
-
-      const finalTablesDiv = document.getElementById('finalSubgraphList');
-      finalTablesDiv.innerHTML = retrievedTables.map(t => {
-        const isBridge = trace.bridge_tables.includes(t);
-        const bg = isBridge ? '#FEF3C7' : '#DCFCE7';
-        const color = isBridge ? '#92400E' : '#166534';
-        const border = isBridge ? '#FDE68A' : '#BBF7D0';
-        return `
-          <span style="background: ${bg}; color: ${color}; border: 1px solid ${border}; padding: 0.25rem 0.65rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600;">
-            ${t} ${isBridge ? '(Puente NetworkX)' : ''}
-          </span>
-        `;
-      }).join('');
-
-      // Tab 2: Value Grounding
-      const vgList = document.getElementById('valueGroundingList');
-      vgList.innerHTML = trace.value_probing_matches.map(m => `
-        <li>
-          <span>${escapeHtml(m)}</span>
-          <span style="color: var(--success-green); font-size: 0.8rem; font-weight: 600;">✓ Verificado</span>
-        </li>
-      `).join('') || '<li style="color: var(--text-muted);">No se requirieron filtros de catálogos difusos.</li>';
-
-      // Tab 3: AST
-      const ast = trace.ast_validation || {};
-      document.getElementById('astRootNode').textContent = ast.root_node || 'Select';
-      document.getElementById('astTablesVal').textContent = (ast.tables || []).join(', ') || 'N/A';
-      document.getElementById('astColsVal').textContent = (ast.columns || []).join(', ') || 'N/A';
-
-      // Tab 4: Timeline
-      const timeline = document.getElementById('attemptsTimeline');
-      timeline.innerHTML = attempts.map(att => {
-        const isSuccess = att.status === 'SUCCESS';
-        return `
-          <div class="timeline-item">
-            <div class="timeline-dot ${isSuccess ? '' : 'error'}"></div>
-            <div class="timeline-body">
-              <div style="display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 0.35rem;">
-                <span>Intento #${att.attempt}</span>
-                <span class="badge-pill ${isSuccess ? 'success' : ''}">${att.status}</span>
+        <section id="clarification" hidden
+          class="mt-6 border border-line border-l-4 border-l-warning bg-warning-light p-5"
+          aria-labelledby="clarification-title">
+          <h2 id="clarification-title" class="text-base font-semibold text-ink">Aclaración requerida</h2>
+          <p id="clarification-message" class="mt-2 text-sm leading-6 text-muted"></p>
+          <div id="clarification-options" class="mt-4 flex flex-col gap-2"></div>
+        </section>
+        <div id="results" hidden class="mt-8">
+          <div class="mb-3 flex items-center gap-2 text-xs font-semibold text-success-dark"><span
+              class="h-2 w-2 rounded-full bg-success"></span>Consulta completada</div>
+          <section aria-label="Síntesis ejecutiva"
+            class="border border-line border-l-4 border-l-success bg-white px-5 py-4">
+            <div id="answer" class="space-y-2 text-[15px] leading-6 text-ink"></div>
+          </section>
+          <section class="mt-6 border border-line bg-white" aria-labelledby="table-title">
+            <div class="flex flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-5">
+              <div>
+                <h2 id="table-title" class="text-base font-semibold text-institutional">Resultados</h2>
+                <p id="row-count" class="mt-1 text-xs text-muted"></p>
               </div>
-              ${att.error_detail ? `<div style="color: var(--error-red); font-size: 0.8rem; margin-bottom: 0.4rem;">${escapeHtml(att.error_detail)}</div>` : ''}
-              <pre style="background: #0F172A; color: #A7F3D0; padding: 0.5rem; border-radius: 4px; font-size: 0.76rem; margin: 0; overflow-x: auto;">${escapeHtml(att.generated_sql)}</pre>
+              <div class="flex flex-wrap items-end gap-3"><label class="text-xs font-semibold text-muted">Filtrar
+                  resultados<input id="filter" type="search" placeholder="Buscar"
+                    class="mt-1 block w-48 border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-ink focus:border-institutional"></label><button
+                  id="export" type="button"
+                  class="border border-institutional px-3 py-2 text-sm font-semibold text-institutional hover:bg-institutional-light">Exportar
+                  CSV</button></div>
+            </div>
+            <div class="max-h-96 overflow-auto">
+              <table class="w-full border-collapse text-left text-sm">
+                <thead id="table-head" class="sticky top-0 z-10 bg-institutional text-white"></thead>
+                <tbody id="table-body"></tbody>
+              </table>
+              <p id="table-empty" hidden class="px-5 py-8 text-sm text-muted"></p>
+            </div>
+          </section>
+          <details id="audit" class="mt-6 border border-line bg-white">
+            <summary
+              class="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-semibold text-institutional">
+              <span>Auditoría técnica y sentencia SQL</span><span aria-hidden="true">＋</span></summary>
+            <div class="border-t border-line p-5">
+              <div id="audit-metrics"
+                class="flex flex-wrap gap-x-6 gap-y-2 border-b border-line pb-4 font-mono text-xs leading-5 text-muted">
+              </div>
+              <div class="mt-5 flex items-center justify-between gap-3">
+                <h3 class="text-sm font-semibold text-ink">SQL generado</h3><button id="copy-sql" type="button"
+                  class="border border-line px-3 py-2 text-xs font-semibold text-institutional hover:bg-institutional-light">Copiar</button>
+              </div>
+              <pre
+                class="mt-2 max-h-72 overflow-auto bg-ink p-4 font-mono text-xs leading-6 text-slate-200"><code id="sql"></code></pre>
+              <div class="mt-6 overflow-x-auto border-b border-line">
+                <div id="audit-tabs" role="tablist" aria-label="Detalle de auditoría" class="flex min-w-max gap-5">
+                </div>
+              </div>
+              <div id="audit-content" role="tabpanel" class="pt-4 text-sm text-muted"></div>
+            </div>
+          </details>
+        </div>
+        <footer class="mt-14 border-t border-line pt-4 text-xs text-muted">Dirección Nacional de Programas Curriculares
+          de Pregrado · Universidad Nacional de Colombia</footer>
+      </div>
+    </main>
+    <aside id="history-sidebar" hidden
+      class="w-full shrink-0 border-t border-line bg-white lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:w-[270px] lg:overflow-y-auto lg:border-l lg:border-t-0">
+      <div class="flex items-center justify-between gap-2 border-b border-line px-5 py-5">
+        <h2 class="text-sm font-bold text-institutional">Historial de la sesión</h2>
+        <button id="clear-history" type="button"
+          class="border border-line px-2 py-1 text-[11px] font-semibold text-muted hover:bg-canvas hover:text-ink">Limpiar</button>
+      </div>
+      <div id="history-list" class="pb-5 pt-2"></div>
+    </aside>
+  </div>
+  <script>
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const asArray = value => Array.isArray(value) ? value : [];
+    const formatValue = value => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    const HISTORY_KEY = 'dnppr_session_history';
+    const state = { role: 'auditor', response: null, health: null, selectedTab: 0, loading: false, stages: [], stageTicker: null, queryStartMs: 0, healthPending: false, history: [], activeHistoryId: null };
+    const suggestions = [
+      ['Matrícula', ['¿Cuántos estudiantes únicos estuvieron matriculados por sede en el periodo 2025-1S sin haber cancelado el semestre?', 'Número de matriculados por nivel de formación en 2024-2']],
+      ['Admisiones especiales', ['¿Cuántos estudiantes activos pertenecen a cada modalidad del programa PAES?', '¿Cuál es el promedio del PAPA de los estudiantes activos del programa PEAMA Orinoquía por facultad?', 'Número de admitidos de los PAES en 2026-1 por cada modalidad']],
+      ['Egresados', ['Graduados en los últimos 2 años en toda la universidad, desagregado por año', 'Lista de egresados de ingeniería de sistemas en 2024-2 con PAPA y número de matrículas']],
+      ['Bloqueos y desambiguación', ["¿Cuántos eventos de bloqueo registrados en la tabla bloqueo corresponden a la causal 'Reserva de cupo.'?", '¿Cuántos matriculados hay en estadística?']]
+    ];
+    const tabs = ['Schema-Linking', 'Value Grounding', 'Auditoría AST', 'Historial de autocorrección', 'Tiempos por fase'];
+    function stripEmojis(text) {
+      return String(text ?? '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '');
+    }
+    function formatInlineMarkdown(escaped) {
+      return escaped
+        .replace(/`([^`]+)`/g, '<code class="rounded bg-canvas px-1 py-0.5 font-mono text-xs text-institutional">$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-ink">$1</strong>')
+        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:!?)]|$)/g, '$1<em>$2</em>');
+    }
+    function formatAnswerHtml(rawText) {
+      const cleaned = stripEmojis(rawText).replace(/\r\n/g, '\n').trim();
+      if (!cleaned) return '';
+      const lines = cleaned.split('\n');
+      let html = '', inList = false;
+      const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
+      for (const rawLine of lines) {
+        const line = rawLine.trimEnd();
+        const bulletMatch = line.match(/^\s*(?:[-*•])\s+(.+)$/);
+        if (bulletMatch) {
+          if (!inList) { html += '<ul class="list-disc space-y-1 pl-5 text-sm leading-6 text-ink">'; inList = true; }
+          html += `<li>${formatInlineMarkdown(escapeHtml(bulletMatch[1]))}</li>`;
+        } else {
+          closeList();
+          if (line.trim()) html += `<p class="leading-6">${formatInlineMarkdown(escapeHtml(line))}</p>`;
+        }
+      }
+      closeList();
+      return html;
+    }
+    function formatDuration(ms) {
+      const val = Number(ms);
+      if (!Number.isFinite(val)) return '—';
+      return val >= 1000 ? `${(val / 1000).toFixed(2)} s` : `${val.toFixed(1)} ms`;
+    }
+    function renderSuggestions() {
+      suggestions.forEach(([category, questions]) => { const group = document.createElement('div'); group.className = 'mt-4'; const title = document.createElement('h3'); title.className = 'px-5 text-xs font-bold uppercase tracking-wider text-muted'; title.textContent = category; group.append(title); questions.forEach(question => { const button = document.createElement('button'); button.type = 'button'; button.className = 'suggestion mt-1 block w-full px-5 py-2 text-left text-xs leading-5 text-muted'; button.textContent = question; button.addEventListener('click', () => { $('question').value = question; $('question').focus(); if (window.innerWidth < 1024) { $('sidebar').hidden = true; $('mobile-menu').setAttribute('aria-expanded', 'false'); } }); group.append(button); }); $('suggestions').append(group); });
+    }
+    $('mobile-menu').addEventListener('click', () => { const open = $('sidebar').hidden; $('sidebar').hidden = !open; $('mobile-menu').setAttribute('aria-expanded', String(open)); });
+    $('mobile-history').addEventListener('click', () => { const open = $('history-sidebar').hidden; $('history-sidebar').hidden = !open; $('mobile-history').setAttribute('aria-expanded', String(open)); });
+    document.querySelectorAll('[data-role]').forEach(button => button.addEventListener('click', () => { state.role = button.dataset.role; document.querySelectorAll('[data-role]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.role === state.role))); if (state.response) renderAudit(); }));
+    $('health-toggle').addEventListener('click', () => { const open = $('health-panel').hidden; $('health-panel').hidden = !open; $('health-toggle').setAttribute('aria-expanded', String(open)); });
+    function renderHealth() {
+      const health = state.health, status = health?.status;
+      $('health-dot').className = 'h-2 w-2 rounded-full ' + (status === 'healthy' ? 'bg-success' : 'bg-warning');
+      $('health-label').textContent = status === 'healthy' ? 'Servicio operativo' : status === 'degraded' ? 'Servicio degradado' : 'Sin conexión';
+      if (!health) { $('health-panel').textContent = 'No se pudo consultar el estado de los servicios.'; return; }
+      const components = health.components || {};
+      $('health-panel').innerHTML = [['MariaDB', components.mariadb], ['ChromaDB', components.chromadb], ['Ollama', components.ollama]].map(([name, component], index) => { const c = component || {}; const detail = c.status === 'down' ? (c.error || 'No disponible') : name === 'ChromaDB' ? `${c.indexed_tables ?? '—'} tablas indexadas` : name === 'Ollama' ? (asArray(c.models).join(', ') || 'Sin modelos informados') : (c.database ? `Base: ${c.database}` : 'Conexión disponible'); return `<div class="${index ? 'mt-3 border-t border-line pt-3' : ''}"><div class="flex justify-between gap-2"><strong class="text-ink">${escapeHtml(name)}</strong><span class="font-semibold ${c.status === 'up' ? 'text-success-dark' : 'text-warning-dark'}">${c.status === 'up' ? 'Operativo' : 'No disponible'}</span></div><p class="mt-1 break-words">${escapeHtml(detail)}</p></div>`; }).join('');
+    }
+    async function checkHealth() { if (state.healthPending) return; state.healthPending = true; try { const response = await fetch('/api/v1/health', { cache: 'no-store', signal: AbortSignal.timeout(10000) }); if (!response.ok) throw new Error('Health HTTP ' + response.status); state.health = await response.json(); } catch (_) { state.health = null; } finally { state.healthPending = false; renderHealth(); } }
+    function showError(message) { $('error-message').textContent = message; $('error-banner').hidden = false; }
+    $('error-close').addEventListener('click', () => { $('error-banner').hidden = true; });
+    function renderStages() {
+      const now = performance.now();
+      $('loading-total').textContent = `${((now - state.queryStartMs) / 1000).toFixed(1)} s`;
+      $('stage-list').innerHTML = state.stages.map(stage => {
+        const isRunning = stage.status === 'running';
+        const isError = stage.status === 'error';
+        const dotClass = isRunning ? 'bg-institutional animate-pulse' : isError ? 'bg-warning' : 'bg-success';
+        const rowClass = isError ? 'border-warning/50 bg-warning-light/50' : isRunning ? 'border-institutional/40 bg-institutional-light/50' : 'border-line bg-canvas';
+        const timeText = isRunning ? `${((now - stage.startedAt) / 1000).toFixed(1)} s` : formatDuration(stage.duration_ms);
+        return `<li class="flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${rowClass}">
+          <div class="flex min-w-0 items-start gap-2.5">
+            <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotClass}"></span>
+            <div class="min-w-0">
+              <p class="font-medium text-ink">${escapeHtml(stage.label)}</p>
+              ${stage.detail ? `<p class="mt-0.5 break-words text-[11px] ${isError ? 'text-warning-dark' : 'text-muted'}">${escapeHtml(stage.detail)}</p>` : ''}
             </div>
           </div>
-        `;
-      }).join('');
-
-      // Tab 5: Performance
-      document.getElementById('perfTotalLat').textContent = `${totalLatency.toFixed(0)} ms`;
-      const timings = trace.timings_ms || {};
-      const phases = [
-        { label: '1. Schema-Linking (ChromaDB + NetworkX)', key: 'schema_linking_ms' },
-        { label: '2. Value Grounding (MariaDB Probing)', key: 'value_probing_ms' },
-        { label: '3. Generación SQL & AST (Qwen2.5-Coder + SQLGlot)', key: 'sql_generation_and_ast_ms' },
-        { label: '4. Ejecución en MariaDB (dnppr_readonly)', key: 'db_execution_ms' },
-        { label: '5. Síntesis Narrativa (Llama-3.2:3B)', key: 'synthesis_ms' }
-      ];
-
-      const barsContainer = document.getElementById('latencyBarsContainer');
-      barsContainer.innerHTML = phases.map(p => {
-        const val = timings[p.key] || 0.0;
-        const pct = totalLatency > 0 ? Math.min(100, Math.max(2, (val / totalLatency) * 100)) : 0;
-        return `
-          <div class="latency-bar-container">
-            <div class="latency-bar-header">
-              <span>${p.label}</span>
-              <span><strong>${val.toFixed(1)} ms</strong> (${pct.toFixed(0)}%)</span>
-            </div>
-            <div class="latency-bar-bg">
-              <div class="latency-bar-fill" style="width: ${pct}%;"></div>
-            </div>
-          </div>
-        `;
+          <span class="shrink-0 font-mono text-[11px] text-muted">${escapeHtml(timeText)}</span>
+        </li>`;
       }).join('');
     }
-
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
+    function handleStreamEvent(ev) {
+      if (ev.type === 'stage_start') {
+        state.stages.push({ id: ev.id, label: ev.label, status: 'running', startedAt: performance.now(), duration_ms: null, detail: '' });
+        renderStages();
+      } else if (ev.type === 'stage_end') {
+        const target = state.stages.find(s => s.id === ev.id);
+        if (target) {
+          target.status = ev.status || 'done';
+          target.duration_ms = ev.duration_ms;
+          target.detail = ev.detail || '';
+        }
+        renderStages();
+      }
     }
+    function setLoading(loading) {
+      state.loading = loading;
+      $('submit').disabled = loading;
+      $('submit').textContent = loading ? 'Consultando...' : 'Consultar';
+      clearInterval(state.stageTicker);
+      if (loading) {
+        state.stages = [];
+        state.queryStartMs = performance.now();
+        $('loading-title').textContent = 'Ejecución del pipeline en tiempo real';
+        $('loading').hidden = false;
+        renderStages();
+        state.stageTicker = setInterval(renderStages, 100);
+      } else {
+        $('loading-title').textContent = 'Etapas ejecutadas del pipeline';
+        renderStages();
+      }
+    }
+    function errorText(detail, fallback) { if (typeof detail === 'string') return detail; if (Array.isArray(detail)) return detail.map(item => typeof item === 'string' ? item : [asArray(item.loc).join('.'), item.msg || JSON.stringify(item)].filter(Boolean).join(': ')).join('\n'); if (detail && typeof detail === 'object') return detail.message || detail.error || JSON.stringify(detail); return fallback; }
+    function loadHistory() {
+      try {
+        const raw = sessionStorage.getItem(HISTORY_KEY);
+        state.history = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(state.history)) state.history = [];
+      } catch (_) { state.history = []; }
+      renderHistory();
+    }
+    function saveHistory() {
+      try { sessionStorage.setItem(HISTORY_KEY, JSON.stringify(state.history.slice(0, 30))); } catch (_) { }
+    }
+    function addToHistory(question, response) {
+      const entry = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        question,
+        timestamp: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }),
+        row_count: response.row_count ?? asArray(response.rows).length,
+        latency_ms: response.latency_ms,
+        response,
+      };
+      state.history = [entry, ...state.history].slice(0, 30);
+      state.activeHistoryId = entry.id;
+      saveHistory();
+      renderHistory();
+    }
+    function renderHistory() {
+      const container = $('history-list');
+      if (!state.history.length) {
+        container.innerHTML = '<p class="px-5 py-4 text-xs leading-5 text-muted">Las consultas realizadas en esta sesión aparecerán aquí.</p>';
+        return;
+      }
+      container.replaceChildren();
+      state.history.forEach(entry => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'history-item mt-1 block w-full px-5 py-2.5 text-left';
+        btn.setAttribute('aria-current', String(entry.id === state.activeHistoryId));
+        btn.innerHTML = `<p class="line-clamp-2 text-xs font-medium leading-5 text-ink">${escapeHtml(entry.question)}</p><p class="mt-1 font-mono text-[11px] text-muted">${escapeHtml(entry.timestamp)} · ${escapeHtml(entry.row_count)} filas · ${escapeHtml(formatDuration(entry.latency_ms))}</p>`;
+        btn.addEventListener('click', () => {
+          state.activeHistoryId = entry.id;
+          state.response = entry.response;
+          $('question').value = entry.question;
+          $('error-banner').hidden = true;
+          $('clarification').hidden = true;
+          $('loading').hidden = true;
+          renderResults();
+          renderHistory();
+          if (window.innerWidth < 1024) { $('history-sidebar').hidden = true; $('mobile-history').setAttribute('aria-expanded', 'false'); }
+        });
+        container.append(btn);
+      });
+    }
+    $('clear-history').addEventListener('click', () => {
+      state.history = [];
+      state.activeHistoryId = null;
+      saveHistory();
+      renderHistory();
+    });
+    async function submitQuery(options = {}) {
+      if (state.loading) return;
+      const question = $('question').value.trim(); if (question.length < 3) { showError('Escribe una pregunta de al menos 3 caracteres.'); $('question').focus(); return; }
+      $('error-banner').hidden = true; $('results').hidden = true; $('clarification').hidden = true; state.response = null; setLoading(true);
+      const payload = { question, synthesize_answer: $('synthesize').checked, user_id: 'dnppr_analyst', max_retries: 3, role: state.role, skip_clarification: Boolean(options.skipClarification), context_memory: options.contextMemory ?? null };
+      try {
+        const response = await fetch('/api/v1/query/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!response.ok || !response.body) {
+          let errBody = '';
+          try { const d = await response.json(); errBody = errorText(d.detail, ''); } catch (_) { }
+          throw new Error(errBody || `Error del servidor (HTTP ${response.status}).`);
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '', finalData = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const ev = JSON.parse(line);
+            if (ev.type === 'stage_start' || ev.type === 'stage_end') handleStreamEvent(ev);
+            else if (ev.type === 'result') finalData = ev.data;
+            else if (ev.type === 'error') throw new Error(ev.message || 'Error en el pipeline.');
+          }
+        }
+        if (buffer.trim()) {
+          const ev = JSON.parse(buffer);
+          if (ev.type === 'result') finalData = ev.data;
+          else if (ev.type === 'error') throw new Error(ev.message || 'Error en el pipeline.');
+        }
+        if (!finalData) throw new Error('El servidor cerró la conexión sin devolver resultados.');
+        if (finalData.needs_clarification && finalData.clarification) {
+          renderClarification(finalData.clarification);
+        } else if (finalData.needs_clarification) {
+          throw new Error('La respuesta requiere aclaración, pero no incluye opciones.');
+        } else {
+          state.response = finalData;
+          addToHistory(question, finalData);
+          renderResults();
+        }
+      } catch (error) {
+        showError(error instanceof TypeError ? 'No se pudo conectar con el servidor. Verifica la conexión y vuelve a intentarlo.' : (error.message || 'Ocurrió un error inesperado.'));
+      } finally {
+        setLoading(false);
+      }
+    }
+    $('query-form').addEventListener('submit', event => { event.preventDefault(); submitQuery(); });
+    $('question').addEventListener('keydown', event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submitQuery(); } });
+    function renderClarification(clarification) {
+      $('clarification-message').textContent = clarification.message || 'Selecciona la opción que mejor corresponda a tu pregunta.'; const container = $('clarification-options'); container.replaceChildren();
+      asArray(clarification.options).forEach(opt => { const button = document.createElement('button'); button.type = 'button'; button.className = 'flex w-full items-center justify-between gap-3 border border-line px-4 py-3 text-left hover:border-warning-dark ' + (opt.is_none_of_above ? 'bg-warning-light' : 'bg-white'); const text = document.createElement('span'), label = document.createElement('span'), sub = document.createElement('span'); label.className = 'block text-sm font-semibold text-ink'; label.textContent = opt.label || (opt.is_none_of_above ? 'Búsqueda libre' : 'Opción'); sub.className = 'mt-1 block text-xs leading-5 text-muted'; sub.textContent = [opt.entity_name, opt.level, opt.sede].filter(Boolean).join(' · ') || (opt.is_none_of_above ? 'Búsqueda libre' : 'Seleccionar esta opción'); text.append(label, sub); button.append(text); if (opt.code != null && opt.code !== '') { const badge = document.createElement('span'); badge.className = 'shrink-0 bg-canvas px-2 py-1 font-mono text-xs text-muted'; badge.textContent = opt.code; button.append(badge); } button.addEventListener('click', () => { if (!opt.rephrased_question) { showError('La opción seleccionada no incluye una pregunta reformulada.'); return; } $('question').value = opt.rephrased_question; submitQuery({ skipClarification: true, contextMemory: { previous_question: clarification.original_question ?? null, selected_code: opt.code ?? null, entity_id: opt.entity_id ?? null, entity_type: opt.entity_type ?? null, entity_name: opt.entity_name ?? null, is_none_of_above: Boolean(opt.is_none_of_above) } }); }); container.append(button); });
+      if (!container.children.length) { const p = document.createElement('p'); p.className = 'text-sm text-muted'; p.textContent = 'No hay opciones disponibles. Reformula la pregunta para continuar.'; container.append(p); } $('clarification').hidden = false;
+    }
+    function filteredRows() { const search = $('filter').value.trim().toLocaleLowerCase('es'), data = state.response || {}, columns = asArray(data.columns); return asArray(data.rows).filter(row => !search || columns.some(column => formatValue(row?.[column]).toLocaleLowerCase('es').includes(search))); }
+    function renderTable() {
+      const data = state.response || {}, columns = asArray(data.columns), rows = filteredRows(), total = data.row_count ?? asArray(data.rows).length;
+      $('row-count').textContent = `${total} ${Number(total) === 1 ? 'fila' : 'filas'} en total${$('filter').value.trim() ? ` · ${rows.length} visibles` : ''}`;
+      const numericColumns = columns.map(column => { const vals = asArray(data.rows).map(row => row?.[column]).filter(value => value != null && value !== ''); return vals.length > 0 && vals.every(value => typeof value === 'number'); });
+      $('table-head').innerHTML = columns.length ? '<tr>' + columns.map((column, index) => `<th scope="col" class="whitespace-nowrap px-4 py-3 text-xs font-semibold ${numericColumns[index] ? 'text-right' : 'text-left'}">${escapeHtml(column)}</th>`).join('') + '</tr>' : '';
+      $('table-body').innerHTML = rows.map((row, index) => `<tr class="border-b border-line ${index % 2 ? 'bg-canvas' : 'bg-white'}">` + columns.map((column, colIndex) => `<td class="whitespace-nowrap px-4 py-2.5 text-xs leading-5 text-ink ${numericColumns[colIndex] ? 'text-right tabular-nums' : 'text-left'}">${escapeHtml(formatValue(row?.[column]))}</td>`).join('') + '</tr>').join('');
+      $('table-empty').hidden = rows.length > 0; $('table-empty').textContent = asArray(data.rows).length ? 'No hay resultados que coincidan con la búsqueda.' : 'La consulta no devolvió filas.';
+    }
+    $('filter').addEventListener('input', renderTable);
+    $('export').addEventListener('click', () => { if (!state.response) return; const columns = asArray(state.response.columns); const csvCell = value => { let text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value); if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text = "'" + text; return '"' + text.replace(/"/g, '""') + '"'; }; const csv = '\uFEFF' + [columns, ...filteredRows().map(row => columns.map(column => row?.[column]))].map(row => row.map(csvCell).join(',')).join('\r\n'); const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a'), now = new Date(), date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-'); a.href = url; a.download = `consulta_dnppr_${date}.csv`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); });
+    function highlightSql(sql) { const text = String(sql ?? ''), token = /('(?:''|[^'])*'|\b(?:GROUP\s+BY|ORDER\s+BY|SELECT|FROM|JOIN|LEFT|RIGHT|INNER|OUTER|WHERE|LIMIT|AS|AND|OR|COUNT|AVG|DISTINCT|ON|HAVING|SUM|MIN|MAX|IS|NOT|NULL|IN|CASE|WHEN|THEN|ELSE|END|UNION)\b|\b\d+(?:\.\d+)?\b)/gi; let result = '', last = 0, match; while ((match = token.exec(text))) { result += escapeHtml(text.slice(last, match.index)); const value = match[0], kind = value.startsWith("'") ? 'string' : /^\d/.test(value) ? 'number' : 'keyword'; result += `<span class="sql-${kind}">${escapeHtml(value)}</span>`; last = token.lastIndex; } return result + escapeHtml(text.slice(last)); }
+    $('copy-sql').addEventListener('click', async () => { try { await navigator.clipboard.writeText(String(state.response?.sql ?? '')); $('copy-sql').textContent = '¡Copiado!'; setTimeout(() => { $('copy-sql').textContent = 'Copiar'; }, 2000); } catch (_) { showError('No se pudo copiar el SQL. Selecciona el texto para copiarlo manualmente.'); } });
+    function listMarkup(items, empty = 'Sin datos disponibles.') { const list = asArray(items); return list.length ? `<ul class="flex flex-wrap gap-2">${list.map(item => `<li class="border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs text-muted">${escapeHtml(formatValue(item))}</li>`).join('')}</ul>` : `<p class="text-xs leading-5 text-muted">${escapeHtml(empty)}</p>`; }
+    function section(label, content) { return `<div><h4 class="mb-2 text-xs font-semibold text-ink">${escapeHtml(label)}</h4>${content}</div>`; }
+    function renderSchemaDiagram(tables, bridgeTables, edges) {
+      const tableList = asArray(tables);
+      if (!tableList.length) return '<p class="text-xs leading-5 text-muted">Sin tablas vinculadas.</p>';
+      const bridgeSet = new Set(asArray(bridgeTables));
+      const edgeList = asArray(edges);
+      const colsMap = {};
+      tableList.forEach(t => { colsMap[t] = new Set(); });
+      edgeList.forEach(e => {
+        if (colsMap[e.source_table] && e.source_col) colsMap[e.source_table].add(e.source_col);
+        if (colsMap[e.target_table] && e.target_col) colsMap[e.target_table].add(e.target_col);
+      });
+      const colsPerRow = tableList.length <= 2 ? tableList.length : Math.min(3, Math.ceil(Math.sqrt(tableList.length)));
+      const boxW = 200, gapX = 76, gapY = 56, pad = 20;
+      const positions = {};
+      let maxY = 0;
+      tableList.forEach((t, idx) => {
+        const col = idx % colsPerRow, row = Math.floor(idx / colsPerRow);
+        const keyCols = [...colsMap[t]];
+        const boxH = 38 + Math.max(1, keyCols.length) * 18 + 10;
+        const x = pad + col * (boxW + gapX);
+        const y = pad + row * (120 + gapY);
+        positions[t] = { x, y, w: boxW, h: boxH, cols: keyCols };
+        maxY = Math.max(maxY, y + boxH);
+      });
+      const svgW = pad * 2 + colsPerRow * boxW + Math.max(0, colsPerRow - 1) * gapX;
+      const svgH = maxY + pad;
+      const edgeSvg = edgeList.map(e => {
+        const a = positions[e.source_table], b = positions[e.target_table];
+        if (!a || !b) return '';
+        const x1 = a.x + a.w / 2, y1 = a.y + a.h / 2, x2 = b.x + b.w / 2, y2 = b.y + b.h / 2;
+        const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+        const label = `${e.source_col} = ${e.target_col}`;
+        return `<g>
+          <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#fk-arrow)" />
+          <rect x="${mx - Math.min(72, label.length * 3.2 + 8)}" y="${my - 9}" width="${Math.min(144, label.length * 6.4 + 16)}" height="18" rx="4" fill="#FFFFFF" stroke="#E2E8F0" />
+          <text x="${mx}" y="${my + 3}" text-anchor="middle" fill="#475569" font-size="10" font-family="JetBrains Mono, monospace">${escapeHtml(label)}</text>
+        </g>`;
+      }).join('');
+      const nodeSvg = tableList.map(t => {
+        const p = positions[t], isBridge = bridgeSet.has(t), headerColor = isBridge ? '#1D7A72' : '#064B71';
+        const roleTag = isBridge ? 'Puente' : 'Semilla';
+        const colRows = p.cols.length ? p.cols.map((c, i) => `<text x="${p.x + 10}" y="${p.y + 46 + i * 18}" fill="#334155" font-size="11" font-family="JetBrains Mono, monospace">• ${escapeHtml(c)}</text>`).join('') : `<text x="${p.x + 10}" y="${p.y + 46}" fill="#94A3B8" font-size="11" font-style="italic">Sin FK en subgrafo</text>`;
+        return `<g>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="8" fill="#FFFFFF" stroke="${headerColor}" stroke-width="1.5" />
+          <path d="M ${p.x} ${p.y + 8} Q ${p.x} ${p.y} ${p.x + 8} ${p.y} L ${p.x + p.w - 8} ${p.y} Q ${p.x + p.w} ${p.y} ${p.x + p.w} ${p.y + 8} L ${p.x + p.w} ${p.y + 28} L ${p.x} ${p.y + 28} Z" fill="${headerColor}" />
+          <text x="${p.x + 10}" y="${p.y + 18}" fill="#FFFFFF" font-size="11.5" font-weight="600" font-family="JetBrains Mono, monospace">${escapeHtml(t)}</text>
+          <text x="${p.x + p.w - 8}" y="${p.y + 18}" text-anchor="end" fill="#E2E8F0" font-size="9.5" font-weight="600">${roleTag}</text>
+          ${colRows}
+        </g>`;
+      }).join('');
+      return `<div class="overflow-x-auto rounded-lg border border-line bg-canvas p-3">
+        <div class="mb-2 flex flex-wrap items-center gap-4 text-[11px] text-muted">
+          <span class="flex items-center gap-1.5"><span class="inline-block h-2.5 w-2.5 rounded-sm bg-institutional"></span>Tabla semilla</span>
+          <span class="flex items-center gap-1.5"><span class="inline-block h-2.5 w-2.5 rounded-sm bg-success-dark"></span>Tabla puente (NetworkX)</span>
+        </div>
+        <svg viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" class="max-w-full h-auto" role="img" aria-label="Diagrama relacional de tablas vinculadas">
+          <defs><marker id="fk-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#94A3B8" /></marker></defs>
+          ${edgeSvg}
+          ${nodeSvg}
+        </svg>
+      </div>`;
+    }
+    function renderAuditContent() {
+      const data = state.response || {}, trace = data.pipeline_trace || {}, attempts = asArray(data.attempts), ast = trace.ast_validation || {}; let content = '';
+      if (!data.pipeline_trace && state.selectedTab !== 3) content = '<p class="text-sm leading-6 text-muted">Esta respuesta no incluye trazabilidad detallada. Ejecuta nuevamente la consulta con el perfil Auditor para obtenerla.</p>';
+      else if (state.selectedTab === 0) {
+        const candidates = asArray(trace.vector_candidates);
+        const candidatesHtml = candidates.length
+          ? `<div class="rounded-lg border border-line bg-white overflow-hidden"><div class="flex justify-between gap-4 border-b border-line bg-canvas px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted"><span>Tabla</span><span>Similitud coseno</span></div><ul class="divide-y divide-line">${candidates.map(c => `<li class="flex justify-between gap-4 px-3 py-2"><span class="font-mono text-xs text-ink">${escapeHtml(c.table)}</span><span class="font-mono text-xs text-institutional font-semibold">${escapeHtml(c.similarity ?? '—')}</span></li>`).join('')}</ul></div>`
+          : listMarkup([]);
+        content = `<div class="flex flex-col gap-5">${section('Reducción del esquema', `<p>${escapeHtml(trace.schema_reduction_pct == null ? 'No disponible' : trace.schema_reduction_pct + '%')}</p>`)}${section('Tablas puente · NetworkX', listMarkup(trace.bridge_tables))}${section('Candidatos vectoriales', candidatesHtml)}${section('Tablas vinculadas (Diagrama de esquema)', renderSchemaDiagram(data.retrieved_tables, trace.bridge_tables, trace.schema_edges))}</div>`;
+      }
+      else if (state.selectedTab === 1) content = section('Valores detectados en MariaDB', listMarkup(trace.value_probing_matches, 'No se detectaron coincidencias.'));
+      else if (state.selectedTab === 2) content = `<div class="flex flex-col gap-5">${section('Nodo raíz', `<p class="font-mono text-xs">${escapeHtml(ast.root_node ?? 'No disponible')}</p>`)}${section('Tablas', listMarkup(ast.tables))}${section('Columnas', listMarkup(ast.columns))}</div>`;
+      else if (state.selectedTab === 3) content = attempts.length ? `<ol class="flex flex-col gap-4">${attempts.map(a => `<li class="border border-line p-4"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-xs text-ink">Intento ${escapeHtml(a.attempt ?? '—')}</strong><span class="bg-canvas px-2 py-1 font-mono text-xs ${a.status === 'SUCCESS' ? 'text-success-dark' : 'text-muted'}">${escapeHtml(a.status ?? '—')}</span></div>${a.error_detail ? `<p class="mt-3 whitespace-pre-wrap text-xs leading-5 text-muted">${escapeHtml(formatValue(a.error_detail))}</p>` : ''}<pre class="mt-3 max-h-48 overflow-auto bg-ink p-3 font-mono text-xs leading-5 text-slate-200"><code>${highlightSql(a.generated_sql || '')}</code></pre></li>`).join('')}</ol>` : '<p class="text-xs">No hay intentos registrados.</p>';
+      else { const timings = trace.timings_ms || {}, stages = [['Vinculación de esquema', 'schema_linking_ms'], ['Sondeo de valores', 'value_probing_ms'], ['Generación SQL y AST', 'sql_generation_and_ast_ms'], ['Ejecución en base de datos', 'db_execution_ms'], ['Síntesis narrativa', 'synthesis_ms']], max = Math.max(1, ...stages.map(([, key]) => Math.max(0, Number(timings[key]) || 0))); content = `<div class="flex flex-col gap-4">${stages.map(([label, key]) => { const raw = timings[key], val = Math.max(0, Number(raw) || 0); return `<div><div class="mb-2 flex justify-between gap-3 text-xs"><span class="font-medium text-ink">${escapeHtml(label)}</span><span class="font-mono text-muted">${raw == null ? '—' : escapeHtml(val.toFixed(1) + ' ms')}</span></div><div class="h-2 overflow-hidden bg-line"><div class="h-full bg-institutional" style="width:${Math.min(100, val / max * 100)}%"></div></div></div>`; }).join('')}</div>`; }
+      $('audit-content').innerHTML = content; $('audit-content').setAttribute('aria-labelledby', `audit-tab-${state.selectedTab}`);
+    }
+    function renderAudit() {
+      const data = state.response; if (!data) return; $('audit').hidden = state.role !== 'auditor'; if (state.role !== 'auditor') return; const attempts = asArray(data.attempts), tables = asArray(data.retrieved_tables), latency = data.latency_ms == null ? NaN : Number(data.latency_ms), trace = data.pipeline_trace || {}, lastStatus = attempts.length ? attempts[attempts.length - 1].status : 'Sin intentos';
+      const metrics = [Number.isFinite(latency) ? `Tiempo: ${(latency / 1000).toFixed(2)} s (${latency.toFixed(1)} ms)` : 'Tiempo: no disponible', `Tablas: ${tables.length ? tables.join(', ') : 'no disponibles'}`, `${attempts.length} intentos · ${lastStatus || 'Sin estado'}`, trace.schema_reduction_pct == null ? 'Reducción: no disponible' : `Reducción: ${trace.schema_reduction_pct}%`];
+      $('audit-metrics').innerHTML = metrics.map(metric => `<span>${escapeHtml(metric)}</span>`).join(''); $('sql').innerHTML = highlightSql(data.sql || 'SQL no disponible');
+      $('audit-tabs').innerHTML = tabs.map((tab, index) => `<button type="button" id="audit-tab-${index}" role="tab" aria-controls="audit-content" aria-selected="${index === state.selectedTab}" tabindex="${index === state.selectedTab ? '0' : '-1'}" data-tab="${index}" class="tab border-b-2 px-0 pb-3 text-xs font-semibold">${escapeHtml(tab)}</button>`).join('');
+      document.querySelectorAll('[data-tab]').forEach(button => { button.addEventListener('click', () => { state.selectedTab = Number(button.dataset.tab); renderAudit(); }); button.addEventListener('keydown', event => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); state.selectedTab = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (state.selectedTab + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length; renderAudit(); $(`audit-tab-${state.selectedTab}`).focus(); }); }); renderAuditContent();
+    }
+    function renderResults() {
+      const data = state.response;
+      const rawAnswer = data.natural_language_answer && String(data.natural_language_answer).trim()
+        ? data.natural_language_answer
+        : 'La síntesis narrativa no está disponible o estuvo desactivada para esta consulta.';
+      $('answer').innerHTML = formatAnswerHtml(rawAnswer);
+      $('filter').value = '';
+      $('audit').open = false;
+      state.selectedTab = 0;
+      renderTable();
+      renderAudit();
+      $('results').hidden = false;
+    }
+    renderSuggestions(); loadHistory(); checkHealth(); setInterval(checkHealth, 15000);
   </script>
 </body>
 
