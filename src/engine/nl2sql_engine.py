@@ -11,7 +11,7 @@ import json
 import re
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pymysql
 import requests
@@ -600,6 +600,7 @@ class NL2SQLEngine:
             "model": model,
             "prompt": prompt,
             "stream": False,
+            "keep_alive": -1,
             "options": {
                 "temperature": temperature,
                 "num_ctx": num_ctx,
@@ -756,6 +757,7 @@ class NL2SQLEngine:
             f"al total real de {total_row_count} registros ({analysis['pop_name']}).\n"
             "- REGLAS ESTRICTAS DE ESTILO:\n"
             "  * PROHIBIDO usar encabezados o cierres de carta o correo (nunca uses 'Estimado/a', 'Atentamente', 'Se le informa', ni saludos).\n"
+            "  * PROHIBIDO incluir emojis o símbolos decorativos (como 📌, ✅, 📊, 🔹, etc.). Usa únicamente texto claro y, si deseas resaltar cifras clave, utiliza negrita con **doble asterisco**.\n"
             "  * NUNCA menciones palabras como 'especialidad', 'maestría', 'doctorado' a menos que aparezcan textualmente en las columnas devueltas.\n"
             "  * No menciones detalles técnicos de SQL (como nombres de tablas, cláusulas LIMIT o sintaxis interna).\n\n"
             f"Pregunta original: {question}\n"
@@ -766,13 +768,53 @@ class NL2SQLEngine:
         narrative = self._call_ollama_generate(
             model=self.synthesis_model,
             prompt=prompt,
-            temperature=0.2,
+            temperature=0.0,
             num_ctx=4096,
         )
+        narrative = self._strip_emojis(narrative)
 
         if explanation_box:
             return f"{narrative}\n\n{explanation_box}"
         return narrative
+
+    @staticmethod
+    def _strip_emojis(text: str) -> str:
+        """Elimina emojis y pictogramas Unicode para mantener un tono institucional sobrio."""
+        if not text:
+            return ""
+        emoji_pattern = re.compile(
+            "[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]+",
+            flags=re.UNICODE,
+        )
+        cleaned = emoji_pattern.sub("", text)
+        return re.sub(r" {2,}", " ", cleaned).strip()
+
+    def _extract_subgraph_edges(self, tables: List[str]) -> List[Dict[str, str]]:
+        """Extrae las aristas relacionales (FK) entre las tablas vinculadas para el diagrama de esquema."""
+        if not tables or not hasattr(self.schema_linker, "graph"):
+            return []
+        subg = self.schema_linker.graph.subgraph(tables)
+        edges: List[Dict[str, str]] = []
+        seen: set[tuple[str, str, str, str]] = set()
+        for _, _, data in subg.edges(data=True):
+            for rel in data.get("relationships", []):
+                key = (
+                    str(rel.get("source_table", "")),
+                    str(rel.get("source_col", "")),
+                    str(rel.get("target_table", "")),
+                    str(rel.get("target_col", "")),
+                )
+                if key not in seen:
+                    seen.add(key)
+                    edges.append(
+                        {
+                            "source_table": key[0],
+                            "source_col": key[1],
+                            "target_table": key[2],
+                            "target_col": key[3],
+                        }
+                    )
+        return edges
 
     @classmethod
     def _normalize_period_expressions(cls, text: str) -> str:
@@ -1010,11 +1052,16 @@ class NL2SQLEngine:
         skip_clarification: bool = False,
         user_id: Optional[str] = "dnppr_analyst",
         context_memory: Optional[Dict[str, Any]] = None,
+        progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> QueryResponse:
         """
         Ejecuta el flujo completo de traducción NL2SQL, validación AST, ejecución en MariaDB,
         bucle de autocorrección (hasta `max_attempts` intentos) y síntesis administrativa.
         """
+        def _emit(event_type: str, **payload: Any) -> None:
+            if progress_callback is not None:
+                progress_callback({"type": event_type, **payload})
+
         t_start = time.perf_counter()
         limit_attempts = max_attempts or self.max_attempts
 
@@ -1032,14 +1079,31 @@ class NL2SQLEngine:
         clean_question = self._normalize_period_expressions(resolved_question.strip())
 
         # Paso 1: Vinculación Semántica y Reparación de Conectividad en Grafo
+        _emit(
+            "stage_start",
+            id="schema_linking",
+            label="Vinculación de esquema en grafo relacional (ChromaDB + NetworkX)",
+        )
         t_sl_start = time.perf_counter()
         retrieved_schema = self.schema_linker.retrieve(clean_question)
         schema_linking_ms = round((time.perf_counter() - t_sl_start) * 1000.0, 2)
 
         ddl_context = retrieved_schema.ddl_context
         retrieved_tables = retrieved_schema.tables
+        _emit(
+            "stage_end",
+            id="schema_linking",
+            status="done",
+            duration_ms=schema_linking_ms,
+            detail=f"{len(retrieved_tables)} tablas vinculadas",
+        )
 
         # Paso 1b: Sondeo Activo de Catálogos (Active Value Grounding con Fuzzy Matching)
+        _emit(
+            "stage_start",
+            id="value_probing",
+            label="Sondeo activo de catálogos oficiales en MariaDB (Value Grounding)",
+        )
         t_vp_start = time.perf_counter()
         (
             probed_values_context,
@@ -1052,6 +1116,13 @@ class NL2SQLEngine:
             skip_clarification=effective_skip_clarification,
         )
         value_probing_ms = round((time.perf_counter() - t_vp_start) * 1000.0, 2)
+        _emit(
+            "stage_end",
+            id="value_probing",
+            status="done",
+            duration_ms=value_probing_ms,
+            detail=f"{len(probed_matches)} coincidencias en catálogo",
+        )
 
         # Inyección incondicional de tablas maestras coincidentes en linked_schema y DDL
         extra_tables_needed: List[str] = [t for t in detected_tables if t not in retrieved_tables]
@@ -1132,12 +1203,25 @@ class NL2SQLEngine:
                 probed_matches.append(f"temporal (confirmado): {temporal_range}")
 
         if extra_tables_needed:
+            _emit(
+                "stage_start",
+                id="graph_repair",
+                label="Reparación topológica de conectividad en grafo NetworkX",
+            )
+            t_gr_start = time.perf_counter()
             all_tables = list(dict.fromkeys(retrieved_tables + extra_tables_needed))
             connected_tables, bridge_tables = self.schema_linker.repair_subgraph_connectivity(
                 seed_tables=all_tables, query=clean_question
             )
             retrieved_tables = connected_tables
             ddl_context = self.schema_linker.serialize_subgraph_ddl(retrieved_tables)
+            _emit(
+                "stage_end",
+                id="graph_repair",
+                status="done",
+                duration_ms=round((time.perf_counter() - t_gr_start) * 1000.0, 2),
+                detail=f"{len(retrieved_tables)} tablas conectadas",
+            )
 
         # Desambiguación Interactiva (Human-in-the-Loop)
         if clarification_payload is not None:
@@ -1168,6 +1252,7 @@ class NL2SQLEngine:
                         "db_execution_ms": 0.0,
                         "synthesis_ms": 0.0,
                     },
+                    schema_edges=self._extract_subgraph_edges(retrieved_tables),
                 )
             return QueryResponse(
                 question=question,
@@ -1200,6 +1285,12 @@ class NL2SQLEngine:
 
         # Paso 2: Generación SQL + Bucle de Auto-Corrección (Self-Correction Loop)
         for attempt_idx in range(1, limit_attempts + 1):
+            gen_label = (
+                f"Generación SQL determinista (Qwen2.5-Coder:7B) — Intento {attempt_idx}"
+                if attempt_idx == 1
+                else f"Autocorrección SQL por retroalimentación (Qwen2.5-Coder:7B) — Intento {attempt_idx}"
+            )
+            _emit("stage_start", id=f"sql_gen_{attempt_idx}", label=gen_label)
             t_sql_start = time.perf_counter()
             prompt = self._build_sql_generation_prompt(
                 question=clean_question,
@@ -1214,8 +1305,16 @@ class NL2SQLEngine:
                 num_ctx=settings.SLM_NUM_CTX,
             )
             extracted_sql = self.sql_validator.extract_clean_sql(raw_llm_output)
+            gen_ms = round((time.perf_counter() - t_sql_start) * 1000.0, 2)
+            _emit("stage_end", id=f"sql_gen_{attempt_idx}", status="done", duration_ms=gen_ms)
 
             # 2a. Validación estática AST con SQLGlot
+            _emit(
+                "stage_start",
+                id=f"ast_val_{attempt_idx}",
+                label=f"Validación estática AST y catálogo (SQLGlot) — Intento {attempt_idx}",
+            )
+            t_ast_start = time.perf_counter()
             allow_prog_like = bool(forced_info and forced_info.get("is_none_of_above"))
             validation = self.sql_validator.validate(
                 raw_llm_output,
@@ -1237,10 +1336,17 @@ class NL2SQLEngine:
                         raw_llm_output = repaired_sql
                         extracted_sql = repaired_sql
 
-            total_sql_gen_ast_time += (time.perf_counter() - t_sql_start)
-
             if not validation.is_valid or not validation.sanitized_sql:
+                ast_ms = round((time.perf_counter() - t_ast_start) * 1000.0, 2)
+                total_sql_gen_ast_time += (time.perf_counter() - t_sql_start)
                 err_msg = f"[{validation.error_type}] {validation.error_message}"
+                _emit(
+                    "stage_end",
+                    id=f"ast_val_{attempt_idx}",
+                    status="error",
+                    duration_ms=ast_ms,
+                    detail=err_msg,
+                )
                 attempts_trace.append(
                     AttemptTrace(
                         attempt=attempt_idx,
@@ -1258,8 +1364,17 @@ class NL2SQLEngine:
             id_validation = self.sql_validator.verify_filter_ids_exist(
                 sanitized_sql, self.db_executor, question=clean_question
             )
+            ast_ms = round((time.perf_counter() - t_ast_start) * 1000.0, 2)
+            total_sql_gen_ast_time += (time.perf_counter() - t_sql_start)
             if not id_validation.is_valid:
                 err_msg = f"[{id_validation.error_type}] {id_validation.error_message}"
+                _emit(
+                    "stage_end",
+                    id=f"ast_val_{attempt_idx}",
+                    status="error",
+                    duration_ms=ast_ms,
+                    detail=err_msg,
+                )
                 attempts_trace.append(
                     AttemptTrace(
                         attempt=attempt_idx,
@@ -1269,12 +1384,32 @@ class NL2SQLEngine:
                     )
                 )
                 continue
+            _emit(
+                "stage_end",
+                id=f"ast_val_{attempt_idx}",
+                status="done",
+                duration_ms=ast_ms,
+                detail="AST válido",
+            )
 
             # 2b. Ejecución en MariaDB (modo solo lectura dnppr_readonly)
+            _emit(
+                "stage_start",
+                id=f"db_exec_{attempt_idx}",
+                label=f"Ejecución en MariaDB (rol solo lectura) — Intento {attempt_idx}",
+            )
             t_db_start = time.perf_counter()
             try:
                 cols, rows = self.db_executor.execute_query(sanitized_sql)
+                db_ms = round((time.perf_counter() - t_db_start) * 1000.0, 2)
                 total_db_exec_time += (time.perf_counter() - t_db_start)
+                _emit(
+                    "stage_end",
+                    id=f"db_exec_{attempt_idx}",
+                    status="done",
+                    duration_ms=db_ms,
+                    detail=f"{len(rows)} filas recuperadas",
+                )
                 attempts_trace.append(
                     AttemptTrace(
                         attempt=attempt_idx,
@@ -1289,8 +1424,16 @@ class NL2SQLEngine:
                 execution_succeeded = True
                 break
             except (pymysql.err.OperationalError, pymysql.err.ProgrammingError, pymysql.err.InternalError) as db_exc:
+                db_ms = round((time.perf_counter() - t_db_start) * 1000.0, 2)
                 total_db_exec_time += (time.perf_counter() - t_db_start)
                 err_msg = f"[MARIADB_ERROR] {db_exc}"
+                _emit(
+                    "stage_end",
+                    id=f"db_exec_{attempt_idx}",
+                    status="error",
+                    duration_ms=db_ms,
+                    detail=err_msg,
+                )
                 attempts_trace.append(
                     AttemptTrace(
                         attempt=attempt_idx,
@@ -1311,6 +1454,11 @@ class NL2SQLEngine:
         nl_answer: Optional[str] = None
         synthesis_ms = 0.0
         if synthesize_answer:
+            _emit(
+                "stage_start",
+                id="synthesis",
+                label="Síntesis narrativa institucional (Llama-3.2:3B)",
+            )
             t_syn_start = time.perf_counter()
             nl_answer = self.synthesize_natural_language_answer(
                 question=clean_question,
@@ -1319,6 +1467,7 @@ class NL2SQLEngine:
                 total_row_count=len(final_rows),
             )
             synthesis_ms = round((time.perf_counter() - t_syn_start) * 1000.0, 2)
+            _emit("stage_end", id="synthesis", status="done", duration_ms=synthesis_ms)
 
         elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
 
@@ -1353,6 +1502,7 @@ class NL2SQLEngine:
                     "db_execution_ms": round(total_db_exec_time * 1000.0, 2),
                     "synthesis_ms": synthesis_ms,
                 },
+                schema_edges=self._extract_subgraph_edges(retrieved_tables),
             )
 
         if execution_succeeded and user_id and user_id in self.conversation_memory:
@@ -1377,7 +1527,11 @@ class NL2SQLEngine:
             clarification=None,
         )
 
-    def run(self, request: QueryRequest) -> QueryResponse:
+    def run(
+        self,
+        request: QueryRequest,
+        progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ) -> QueryResponse:
         """Ejecuta una solicitud tipada `QueryRequest`."""
         return self.process_question(
             question=request.question,
@@ -1387,4 +1541,5 @@ class NL2SQLEngine:
             skip_clarification=request.skip_clarification,
             user_id=request.user_id,
             context_memory=request.context_memory,
+            progress_callback=progress_callback,
         )

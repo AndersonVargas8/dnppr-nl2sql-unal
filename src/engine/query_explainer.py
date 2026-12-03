@@ -500,7 +500,7 @@ class QueryExplainer:
         """
         info = self.explain_to_dict(sql)
         lines: List[str] = [
-            "📌 Parámetros de la consulta aplicada:",
+            "**Parámetros de la consulta aplicada:**",
             "• Filtros aplicados:",
         ]
         for f in info["filtros"]:

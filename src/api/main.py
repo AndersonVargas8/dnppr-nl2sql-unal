@@ -4,14 +4,17 @@ Implementa la capa de orquestación y presentación descrita en la Sección 1.2.
 del diseño arquitectónico del prototipo de la DNPPr (Universidad Nacional de Colombia).
 """
 
+import asyncio
+import json
+import threading
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, AsyncIterator, Dict
 
 import chromadb
 import requests
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from src.core.config import settings
 from src.engine.db_executor import MariaDBReadOnlyExecutor
@@ -131,3 +134,41 @@ def execute_nl2sql_query(request: QueryRequest) -> QueryResponse:
         return engine.run(request)
     except Exception as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/query/stream")
+async def stream_nl2sql_query(request: QueryRequest) -> StreamingResponse:
+    """
+    Endpoint en streaming (NDJSON) que emite cada etapa real del pipeline en tiempo real,
+    incluyendo los reintentos del bucle de autocorrección y su duración en milisegundos.
+    """
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[Dict[str, Any] | None] = asyncio.Queue()
+
+    def _push(event: Dict[str, Any]) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, event)
+
+    def _worker() -> None:
+        try:
+            engine = get_engine()
+            response = engine.run(request, progress_callback=_push)
+            _push({"type": "result", "data": response.model_dump()})
+        except Exception as exc:
+            _push({"type": "error", "message": str(exc)})
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    async def _event_stream() -> AsyncIterator[str]:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            yield json.dumps(item, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

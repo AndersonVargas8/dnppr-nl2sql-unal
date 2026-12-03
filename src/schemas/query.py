@@ -151,6 +151,10 @@ class PipelineTrace(BaseModel):
         default_factory=dict,
         description="Desglose real de tiempos de ejecución por fase del pipeline en milisegundos.",
     )
+    schema_edges: List[Dict[str, str]] = Field(
+        default_factory=list,
+        description="Aristas relacionales (FK) entre las tablas vinculadas para renderizar el diagrama de esquema.",
+    )
 
 
 class QueryResponse(BaseModel):
