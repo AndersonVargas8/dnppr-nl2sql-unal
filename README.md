@@ -53,9 +53,10 @@ Prototipo de traducción de consultas en lenguaje natural a SQL (**NL2SQL**) con
 ## Instalación y Puesta en Marcha
 
 1. **Obtener el esquema SQL y metadatos desde el repositorio privado:**
-   Los archivos completos de esquema relacional y catálogos (`database/init/01_schema.sql`, `database/init/02_seed_catalogs.sql` y `data/metadata_schema.json`) no se incluyen en este repositorio público por motivos de confidencialidad institucional; se encuentran alojados en un **repositorio privado**.
+   Los archivos completos de esquema relacional y catálogos (`database/init/01_schema.sql`, `database/init/02_seed_catalogs.sql` y `data/metadata_schema.json`) no se incluyen en este repositorio público por motivos de confidencialidad institucional; se encuentran alojados en el repositorio privado:
+   - `https://github.com/andersonvargas8/dnppr-nl2sql-schema-private`
    - En este repositorio se incluyen únicamente archivos esqueleto de referencia (`database/init/01_schema.example.sql`, `database/init/02_seed_catalogs.example.sql` y `data/metadata_schema.example.json`).
-   - Copia los archivos reales desde el repositorio privado a sus rutas locales (`database/init/*.sql` y `data/metadata_schema.json`), los cuales están ignorados en `.gitignore`.
+   - Solicita acceso al repositorio privado y copia los archivos reales a sus rutas locales (`database/init/*.sql` y `data/metadata_schema.json`), los cuales están ignorados en `.gitignore`.
 
 2. **Configurar variables de entorno:**
    ```bash
