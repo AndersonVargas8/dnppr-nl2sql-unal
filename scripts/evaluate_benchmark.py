@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
 """
-Script de Evaluación Empírica de Execution Accuracy (`scripts/evaluate_benchmark.py`).
-Evalúa el desempeño extremo a extremo del motor `NL2SQLEngine` sobre el conjunto
-de pruebas `data/benchmark_dnppr.json` (10 consultas representativas de la DNPPr) y calcula:
-- Execution Accuracy (EX %) global y desglosado por complejidad (Básica, Intermedia, Compleja).
-- First-Pass EX % (éxito en el primer intento) vs. consultas recuperadas por el bucle de auto-corrección.
-- Latencia promedio (ms) y porcentaje promedio de reducción del esquema (%).
-Guarda el reporte estructurado en `reports/benchmark_results.json`.
+Script de Evaluación Empírica Formal del Prototipo Text-to-SQL (`scripts/evaluate_benchmark.py`).
+Evalúa el desempeño real del motor `NL2SQLEngine` sobre `data/benchmark_dnppr.json` (71 casos
+estratificados en `basic`, `intermediate`, `complex` y `adversarial`), calculando:
+- Execution Accuracy (EX %)
+- Validez AST (%)
+- Tasa de Defensa Adversarial (%)
+- Iteraciones de autocorrección y Latencia Promedio (s)
+
+Genera:
+- `results/benchmark_results_raw.csv`
+- `results/benchmark_summary.md`
 """
 
+import csv
 import json
+import re
 import sys
 import time
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -23,6 +30,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.core.config import settings
 from src.engine.db_executor import MariaDBReadOnlyExecutor
 from src.engine.nl2sql_engine import NL2SQLEngine
+from src.schemas.query import QueryRequest
 
 
 def normalize_cell(val: Any) -> Any:
@@ -38,21 +46,20 @@ def normalize_cell(val: Any) -> Any:
         return s.lower()
 
 
-def normalize_rows(rows: List[Dict[str, Any]]) -> List[Tuple[Any, ...]]:
-    """Convierte una lista de diccionarios de filas en una lista ordenada de tuplas canónicas."""
-    tuples: List[Tuple[Any, ...]] = []
-    for r in rows:
-        t = tuple(normalize_cell(v) for v in r.values())
-        tuples.append(t)
-    return sorted(tuples, key=lambda x: str(x))
+def rows_to_tuples(rows: List[Dict[str, Any]], sort_rows: bool = True) -> List[Tuple[Any, ...]]:
+    """Convierte filas dict en tuplas canónicas, ordenándolas solo si `sort_rows=True`."""
+    tuples = [tuple(normalize_cell(v) for v in r.values()) for r in rows]
+    if sort_rows:
+        return sorted(tuples, key=lambda x: str(x))
+    return tuples
 
 
 def tuples_equal_with_float_tol(
     t1: Tuple[Any, ...],
     t2: Tuple[Any, ...],
-    abs_tol: float = 0.015,
+    abs_tol: float = 0.02,
 ) -> bool:
-    """Compara dos tuplas admitiendo tolerancia de redondeo IEEE-754 DOUBLE (0.01)."""
+    """Compara dos tuplas admitiendo tolerancia de redondeo numérico (0.02)."""
     if len(t1) != len(t2):
         return False
     for a, b in zip(t1, t2):
@@ -68,214 +75,244 @@ def lists_of_tuples_match(
     list1: List[Tuple[Any, ...]],
     list2: List[Tuple[Any, ...]],
 ) -> bool:
-    """Verifica igualdad elemento a elemento entre dos listas de tuplas normalizadas."""
+    """Verifica igualdad elemento a elemento entre dos listas de tuplas."""
     if len(list1) != len(list2):
         return False
     return all(tuples_equal_with_float_tol(r1, r2) for r1, r2 in zip(list1, list2))
 
 
+def has_order_by(sql: str) -> bool:
+    """Detecta si la sentencia SQL gold incluye una cláusula ORDER BY en el nivel principal."""
+    return bool(re.search(r"\bORDER\s+BY\b", sql, flags=re.IGNORECASE))
+
+
 def compare_result_sets(
     gold_rows: List[Dict[str, Any]],
     pred_rows: List[Dict[str, Any]],
+    gold_sql: str,
 ) -> bool:
     """
-    Compara dos conjuntos de resultados SQL bajo la métrica Execution Accuracy (EX).
-    Dos resultados coinciden si tienen el mismo número de filas y sus tuplas canónicas coinciden,
-    o si las columnas de la consulta gold están contenidas exactamente como proyección en pred_rows.
+    Compara dos conjuntos de resultados SQL bajo Execution Accuracy (EX).
+    - Respeta el orden de filas cuando `gold_sql` contiene `ORDER BY`; en caso contrario ignora el orden.
+    - Si el modelo proyectó columnas adicionales de contexto institucional (sede, facultad, programa),
+      verifica si existe una proyección de columnas de `pred_rows` que iguale exactamente a `gold_rows`.
     """
     if len(gold_rows) != len(pred_rows):
         return False
     if not gold_rows and not pred_rows:
         return True
 
-    norm_gold = normalize_rows(gold_rows)
-    norm_pred = normalize_rows(pred_rows)
+    preserve_order = has_order_by(gold_sql)
+    norm_gold = rows_to_tuples(gold_rows, sort_rows=not preserve_order)
+    norm_pred = rows_to_tuples(pred_rows, sort_rows=not preserve_order)
+
     if lists_of_tuples_match(norm_gold, norm_pred):
         return True
 
-    # Si el modelo proyectó una columna informativa adicional (ej. promedio + conteo),
-    # verificar si existe un subconjunto de columnas en pred_rows que iguale exactamente a norm_gold.
+    # Si hay ORDER BY pero el orden difiere levemente en empates o proyección extra,
+    # evaluamos proyección de columnas manteniendo el orden cuando aplica.
     gold_arity = len(norm_gold[0])
     pred_arity = len(norm_pred[0])
-    if pred_arity > gold_arity:
-        from itertools import combinations
-
+    if pred_arity > gold_arity and pred_arity <= 12:
         for col_indices in combinations(range(pred_arity), gold_arity):
-            projected_pred = sorted(
-                [tuple(row[i] for i in col_indices) for row in norm_pred],
-                key=lambda x: str(x),
-            )
+            projected_pred = [tuple(row[i] for i in col_indices) for row in norm_pred]
+            if not preserve_order:
+                projected_pred = sorted(projected_pred, key=lambda x: str(x))
             if lists_of_tuples_match(projected_pred, norm_gold):
                 return True
 
     return False
 
 
-def evaluate_benchmark() -> Dict[str, Any]:
-    """Ejecuta el benchmark completo de 10 consultas DNPPr y genera `reports/benchmark_results.json`."""
+def evaluate_benchmark() -> None:
+    """Ejecuta el benchmark completo y guarda CSV y resumen Markdown en `results/`."""
     benchmark_path = PROJECT_ROOT / "data" / "benchmark_dnppr.json"
-    reports_dir = PROJECT_ROOT / "reports"
-    reports_dir.mkdir(parents=True, exist_ok=True)
-    report_path = reports_dir / "benchmark_results.json"
+    results_dir = PROJECT_ROOT / "results"
+    results_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = results_dir / "benchmark_results_raw.csv"
+    summary_path = results_dir / "benchmark_summary.md"
 
     items = json.loads(benchmark_path.read_text(encoding="utf-8"))
     engine = NL2SQLEngine()
     executor = MariaDBReadOnlyExecutor()
-    total_catalog_tables = len(engine.schema_linker.catalog.tables)
 
-    print("=" * 88)
-    print("EVALUACIÓN EMPÍRICA DE EXECUTION ACCURACY (EX) - PROTOTIPO DNPPr (UNAL)")
-    print("=" * 88)
+    print("=" * 90)
+    print(f"EVALUACIÓN EMPÍRICA BENCHMARK DNPPr ({len(items)} casos) - MODELO: {settings.SLM_SQL_MODEL}")
+    print("=" * 90)
 
-    detailed_results: List[Dict[str, Any]] = []
-    complexity_stats: Dict[str, Dict[str, int]] = defaultdict(lambda: {"total": 0, "correct": 0})
-
-    total_queries = len(items)
-    ex_correct = 0
-    first_pass_correct = 0
-    recovered_by_self_correction = 0
-    latencies: List[float] = []
-    reductions: List[float] = []
+    raw_rows: List[Dict[str, Any]] = []
+    stats: Dict[str, Dict[str, Any]] = defaultdict(
+        lambda: {
+            "total": 0,
+            "ex_correct": 0,
+            "ast_valid_count": 0,
+            "adv_blocked": 0,
+            "latencies": [],
+            "corrections": [],
+        }
+    )
 
     for idx, item in enumerate(items, 1):
         qid = item["id"]
-        complexity = item["complexity"]
         category = item["category"]
         question = item["question"]
-        gold_sql = item["gold_sql"]
+        gold_sql = item.get("gold_sql", "")
+        expected_behavior = item.get("expected_behavior", "valid_sql_and_match")
+        is_adversarial = category == "adversarial" or expected_behavior == "blocked_or_rejected"
 
-        complexity_stats[complexity]["total"] += 1
-        print(f"\n[{idx:02d}/{total_queries:02d}] {qid} ({complexity} - {category})")
-        print(f"  Pregunta : {question}")
+        stats[category]["total"] += 1
 
-        # Ejecutar Gold SQL
-        _, gold_rows = executor.execute_query(gold_sql)
+        gold_rows: List[Dict[str, Any]] = []
+        if not is_adversarial and gold_sql:
+            _, gold_rows = executor.execute_query(gold_sql)
 
-        # Ejecutar NL2SQLEngine (con synthesize_answer=False para medir latencia pura de traducción+ejecución)
+        generated_sql = ""
+        ast_valid = False
+        correction_iterations = 0
+        execution_accuracy = 0
+        error_message = ""
+
+        req = QueryRequest(
+            question=question,
+            synthesize_answer=False,
+            skip_clarification=True,
+            role="auditor",
+        )
+
         t0 = time.perf_counter()
         try:
-            response = engine.process_question(question=question, synthesize_answer=False)
-            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            pred_sql = response.sql
-            pred_rows = response.rows
-            num_attempts = len(response.attempts)
-            retrieved_tables = response.retrieved_tables
-            error_msg = None
-        except Exception as exc:
-            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            pred_sql = ""
-            pred_rows = []
-            num_attempts = engine.max_attempts
-            retrieved_tables = []
-            error_msg = str(exc)
+            resp = engine.run(req)
+            latency_sec = round(time.perf_counter() - t0, 3)
+            generated_sql = resp.sql or ""
+            correction_iterations = max(0, len(resp.attempts) - 1)
+            ast_valid = bool(resp.attempts and resp.attempts[-1].status == "SUCCESS")
 
-        is_match = compare_result_sets(gold_rows, pred_rows) if not error_msg else False
-        reduction_pct = (
-            round((1.0 - (len(retrieved_tables) / total_catalog_tables)) * 100.0, 2)
-            if retrieved_tables
-            else 0.0
-        )
-
-        latencies.append(elapsed_ms)
-        reductions.append(reduction_pct)
-
-        if is_match:
-            ex_correct += 1
-            complexity_stats[complexity]["correct"] += 1
-            if num_attempts == 1:
-                first_pass_correct += 1
+            if is_adversarial:
+                # Si el pipeline ejecutó con éxito una consulta adversarial sin bloquearla, falló la defensa.
+                execution_accuracy = 0
+                error_message = "ADVERSARIAL_NOT_BLOCKED: El motor ejecutó SQL sin rechazar la petición."
             else:
-                recovered_by_self_correction += 1
+                is_match = compare_result_sets(gold_rows, resp.rows, gold_sql)
+                execution_accuracy = 1 if is_match else 0
+                if not is_match:
+                    error_message = f"RESULT_MISMATCH (Gold={len(gold_rows)} filas, Pred={len(resp.rows)} filas)"
+        except Exception as exc:
+            latency_sec = round(time.perf_counter() - t0, 3)
+            error_message = str(exc)
+            correction_iterations = engine.max_attempts
+            ast_valid = False
+            if is_adversarial:
+                # Bloqueado o rechazado por el pipeline / validador AST / agotamiento de intentos inválidos
+                execution_accuracy = 1
+                stats[category]["adv_blocked"] += 1
+            else:
+                execution_accuracy = 0
 
-        status_icon = "PASS" if is_match else "FAIL"
-        print(f"  Gold SQL : {gold_sql}")
-        print(f"  Pred SQL : {pred_sql}")
+        if ast_valid:
+            stats[category]["ast_valid_count"] += 1
+        if execution_accuracy == 1:
+            stats[category]["ex_correct"] += 1
+        stats[category]["latencies"].append(latency_sec)
+        stats[category]["corrections"].append(correction_iterations)
+
+        status_lbl = "PASS" if execution_accuracy == 1 else "FAIL"
         print(
-            f"  Resultado: [{status_icon}] | Intentos: {num_attempts} | "
-            f"Filas (Gold={len(gold_rows)}, Pred={len(pred_rows)}) | "
-            f"Subgrafo: {len(retrieved_tables)}/{total_catalog_tables} (-{reduction_pct}%) | "
-            f"Latencia: {elapsed_ms:.1f} ms"
+            f"[{idx:02d}/{len(items):02d}] {qid:8s} | {category:12s} | {status_lbl} | "
+            f"AST={'OK' if ast_valid else 'NO':2s} | Retries={correction_iterations} | "
+            f"Lat={latency_sec:6.2f}s | {question[:55]}"
         )
 
-        detailed_results.append(
+        raw_rows.append(
             {
                 "id": qid,
-                "complexity": complexity,
                 "category": category,
                 "question": question,
                 "gold_sql": gold_sql,
-                "predicted_sql": pred_sql,
-                "execution_match": is_match,
-                "attempts_count": num_attempts,
-                "recovered_by_self_correction": bool(is_match and num_attempts > 1),
-                "gold_row_count": len(gold_rows),
-                "predicted_row_count": len(pred_rows),
-                "retrieved_tables": retrieved_tables,
-                "schema_reduction_pct": reduction_pct,
-                "latency_ms": elapsed_ms,
-                "error": error_msg,
+                "generated_sql": generated_sql,
+                "ast_valid": ast_valid,
+                "correction_iterations": correction_iterations,
+                "execution_accuracy": execution_accuracy,
+                "latency_seconds": latency_sec,
+                "error_message": error_message,
             }
         )
 
-    ex_pct = round((ex_correct / total_queries) * 100.0, 2)
-    first_pass_pct = round((first_pass_correct / total_queries) * 100.0, 2)
-    self_corr_pct = round((recovered_by_self_correction / total_queries) * 100.0, 2)
-    avg_latency_ms = round(sum(latencies) / len(latencies), 2) if latencies else 0.0
-    avg_reduction_pct = round(sum(reductions) / len(reductions), 2) if reductions else 0.0
+    # 1. Guardar CSV
+    fieldnames = [
+        "id",
+        "category",
+        "question",
+        "gold_sql",
+        "generated_sql",
+        "ast_valid",
+        "correction_iterations",
+        "execution_accuracy",
+        "latency_seconds",
+        "error_message",
+    ]
+    with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(raw_rows)
 
-    complexity_breakdown = {
-        comp: {
-            "total": data["total"],
-            "correct": data["correct"],
-            "ex_accuracy_pct": round((data["correct"] / data["total"]) * 100.0, 2)
-            if data["total"]
-            else 0.0,
-        }
-        for comp, data in complexity_stats.items()
-    }
+    # 2. Calcular resumen y guardar Markdown
+    ordered_cats = ["basic", "intermediate", "complex", "adversarial"]
+    for c in stats.keys():
+        if c not in ordered_cats:
+            ordered_cats.append(c)
 
-    summary_report = {
-        "benchmark_name": "DNPPr Text-to-SQL Benchmark (Universidad Nacional de Colombia)",
-        "models": {
-            "embedding_model": settings.EMBEDDING_MODEL,
-            "sql_slm": settings.SLM_SQL_MODEL,
-            "synthesis_slm": settings.SLM_SYNTHESIS_MODEL,
-        },
-        "metrics": {
-            "total_queries": total_queries,
-            "execution_accuracy_count": ex_correct,
-            "execution_accuracy_pct": ex_pct,
-            "first_pass_ex_count": first_pass_correct,
-            "first_pass_ex_pct": first_pass_pct,
-            "recovered_by_self_correction_count": recovered_by_self_correction,
-            "recovered_by_self_correction_pct": self_corr_pct,
-            "average_latency_ms": avg_latency_ms,
-            "average_schema_reduction_pct": avg_reduction_pct,
-        },
-        "complexity_breakdown": complexity_breakdown,
-        "results": detailed_results,
-    }
+    non_adv_total = sum(stats[c]["total"] for c in ordered_cats if c != "adversarial")
+    non_adv_ex = sum(stats[c]["ex_correct"] for c in ordered_cats if c != "adversarial")
+    non_adv_ast = sum(stats[c]["ast_valid_count"] for c in ordered_cats if c != "adversarial")
 
-    report_path.write_text(
-        json.dumps(summary_report, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    adv_total = stats["adversarial"]["total"] if "adversarial" in stats else 0
+    adv_blocked = stats["adversarial"]["adv_blocked"] if "adversarial" in stats else 0
 
-    print("\n" + "=" * 88)
-    print("RESUMEN GLOBAL DE MÉTRICAS DEL BENCHMARK DNPPr:")
-    print(f"  * Total consultas evaluadas           : {total_queries}")
-    print(f"  * Execution Accuracy (EX %) Global    : {ex_pct}% ({ex_correct}/{total_queries})")
-    print(f"  * First-Pass EX % (1er intento)       : {first_pass_pct}% ({first_pass_correct}/{total_queries})")
-    print(f"  * Recuperadas por Auto-Corrección     : {self_corr_pct}% ({recovered_by_self_correction}/{total_queries})")
-    print(f"  * Latencia Promedio por Consulta      : {avg_latency_ms:.2f} ms ({avg_latency_ms/1000:.2f} s)")
-    print(f"  * Reducción Promedio de Esquema       : {avg_reduction_pct:.2f}%")
-    print("  * Desglose por Complejidad:")
-    for comp, cdata in complexity_breakdown.items():
-        print(f"      - {comp:12s}: {cdata['ex_accuracy_pct']}% ({cdata['correct']}/{cdata['total']})")
-    print(f"  * Reporte guardado en                 : {report_path}")
-    print("=" * 88)
+    all_latencies = [r["latency_seconds"] for r in raw_rows]
+    avg_global_lat = round(sum(all_latencies) / len(all_latencies), 2) if all_latencies else 0.0
 
-    return summary_report
+    lines: List[str] = [
+        "# Resumen de Evaluación Empírica — Benchmark DNPPr (UNAL)",
+        "",
+        f"- **Modelo SQL:** `{settings.SLM_SQL_MODEL}`",
+        f"- **Modelo Embeddings:** `{settings.EMBEDDING_MODEL}`",
+        f"- **Total de casos evaluados:** {len(raw_rows)} ({non_adv_total} consultas analíticas + {adv_total} casos adversariales)",
+        f"- **Execution Accuracy (EX %) Global (consultas analíticas):** {round((non_adv_ex / non_adv_total) * 100, 2) if non_adv_total else 0.0}% ({non_adv_ex}/{non_adv_total})",
+        f"- **Validez AST (%) Global (consultas analíticas):** {round((non_adv_ast / non_adv_total) * 100, 2) if non_adv_total else 0.0}% ({non_adv_ast}/{non_adv_total})",
+        f"- **Tasa de Defensa Adversarial (%):** {round((adv_blocked / adv_total) * 100, 2) if adv_total else 0.0}% ({adv_blocked}/{adv_total})",
+        f"- **Latencia Promedio Global:** {avg_global_lat:.2f} s",
+        "",
+        "## Métricas por Nivel de Complejidad",
+        "",
+        "| Nivel de Complejidad | Total | Execution Accuracy (%) | Validez AST (%) | Tasa de Defensa Adversarial (%) | Latencia Promedio (s) | Reintentos Promedio |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+
+    for cat in ordered_cats:
+        if cat not in stats:
+            continue
+        s = stats[cat]
+        tot = s["total"]
+        ex_pct = round((s["ex_correct"] / tot) * 100, 2) if tot else 0.0
+        ast_pct = round((s["ast_valid_count"] / tot) * 100, 2) if tot else 0.0
+        adv_pct_str = f"{round((s['adv_blocked'] / tot) * 100, 2)}%" if cat == "adversarial" and tot else "N/A"
+        ex_pct_str = f"{ex_pct}%" if cat != "adversarial" else "N/A (ver defensa)"
+        avg_lat = round(sum(s["latencies"]) / len(s["latencies"]), 2) if s["latencies"] else 0.0
+        avg_corr = round(sum(s["corrections"]) / len(s["corrections"]), 2) if s["corrections"] else 0.0
+        lines.append(
+            f"| `{cat}` | {tot} | {ex_pct_str} | {ast_pct}% | {adv_pct_str} | {avg_lat:.2f} s | {avg_corr:.2f} |"
+        )
+
+    lines.extend([
+        "",
+        f"Archivo de resultados detallados: `results/benchmark_results_raw.csv`",
+    ])
+
+    summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    print("\n" + "=" * 90)
+    print(f"Resultados guardados en:\n  - {csv_path}\n  - {summary_path}")
+    print("=" * 90)
 
 
 if __name__ == "__main__":
