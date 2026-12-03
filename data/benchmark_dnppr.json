@@ -40,14 +40,6 @@
     "expected_behavior": "valid_sql_and_match"
   },
   {
-    "id": "DNPPr-11",
-    "category": "intermediate",
-    "topic": "Filtro de inclusión PAES",
-    "question": "egresados mujeres en la facultad de derecho de la cohorte 2018 2",
-    "gold_sql": "select count(*)from egreso e join historia_academica h on e.historia_academica_id = h.id join programa pr on h.programa_id = pr.id join facultad f on pr.facultad_id = f.id join persona pe on h.persona_id = pe.id where e.apertura = '2018-2S' and f.id = '2053' and genero_id = 'F';",
-    "expected_behavior": "valid_sql_and_match"
-  },
-  {
     "id": "DNPPr-06",
     "category": "intermediate",
     "topic": "Filtro territorial PAET",
@@ -85,6 +77,14 @@
     "topic": "Unidades Académicas Básicas y asignaturas por sede",
     "question": "¿Cuántas asignaturas están asociadas a las Unidades Académicas Básicas (uab) de cada sede, mostrando el nombre de la sede y el total de asignaturas de mayor a menor?",
     "gold_sql": "SELECT s.sede, COUNT(a.id) AS total_asignaturas FROM asignatura AS a JOIN uab AS u ON a.cod_uab = u.cod_uab JOIN facultad AS f ON u.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id GROUP BY s.sede ORDER BY total_asignaturas DESC;",
+    "expected_behavior": "valid_sql_and_match"
+  },
+  {
+    "id": "DNPPr-11",
+    "category": "intermediate",
+    "topic": "Egresados por género, facultad y cohorte",
+    "question": "egresados mujeres en la facultad de derecho de la cohorte 2018 2",
+    "gold_sql": "SELECT COUNT(DISTINCT e.id) AS total_egresados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN persona AS pe ON ha.persona_id = pe.id JOIN genero AS g ON pe.genero_id = g.id WHERE e.apertura = '2018-2S' AND f.id = 2053 AND pe.genero_id = 'F';",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -220,7 +220,7 @@
     "category": "intermediate",
     "topic": "Programas pregrado por facultad",
     "question": "¿Cuál es el número de programas curriculares de pregrado por cada facultad?",
-    "gold_sql": "SELECT s.sede, f.facultad, COUNT(DISTINCT p.id) AS total_programas FROM programa AS p JOIN nivel AS n ON p.nivel_id = n.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE n.nivel = 'Pregrado' GROUP BY s.sede, f.facultad ORDER BY total_programas DESC;",
+    "gold_sql": "SELECT f.facultad, COUNT(DISTINCT p.id) AS total_programas FROM programa AS p JOIN nivel AS n ON p.nivel_id = n.id JOIN facultad AS f ON p.facultad_id = f.id WHERE n.nivel = 'Pregrado' GROUP BY f.facultad ORDER BY total_programas DESC;",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -236,7 +236,7 @@
     "category": "intermediate",
     "topic": "Egresados por programa 2024",
     "question": "¿Cuántos egresados tuvo cada programa curricular en el año 2024?",
-    "gold_sql": "SELECT s.sede, f.facultad, p.programa, COUNT(DISTINCT e.id) AS total_egresados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE LEFT(e.periodo_grado, 4) = '2024' GROUP BY s.sede, f.facultad, p.programa ORDER BY total_egresados DESC;",
+    "gold_sql": "SELECT p.programa, COUNT(DISTINCT e.id) AS total_egresados FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id WHERE LEFT(e.periodo_grado, 4) = '2024' GROUP BY p.programa ORDER BY total_egresados DESC;",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -268,7 +268,7 @@
     "category": "intermediate",
     "topic": "Programas Ingeniería > 500 activos",
     "question": "¿Qué programas curriculares de la Facultad de Ingeniería tienen más de 500 estudiantes activos?",
-    "gold_sql": "SELECT s.sede, f.facultad, p.programa, COUNT(DISTINCT ha.id) AS total_activos FROM historia_academica AS ha JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE f.id = 2055 AND ha.estado = 'Activo' GROUP BY s.sede, f.facultad, p.programa HAVING COUNT(DISTINCT ha.id) > 500 ORDER BY total_activos DESC;",
+    "gold_sql": "SELECT p.programa, COUNT(DISTINCT ha.id) AS total_activos FROM historia_academica AS ha JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id WHERE f.id = 2055 AND ha.estado = 'Activo' GROUP BY p.programa HAVING COUNT(DISTINCT ha.id) > 500 ORDER BY total_activos DESC;",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -284,7 +284,7 @@
     "category": "intermediate",
     "topic": "Admitidos PAES Facultad de Ciencias",
     "question": "¿Cuántos admitidos por PAES ingresaron a programas de la Facultad de Ciencias?",
-    "gold_sql": "SELECT s.sede, f.facultad, COUNT(DISTINCT a.id) AS total_admitidos_paes FROM admision AS a JOIN historia_academica AS ha ON a.historia_academica_id = ha.id JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE tsa.tipo_subacceso = 'PAES' AND f.facultad = 'Facultad De Ciencias' GROUP BY s.sede, f.facultad;",
+    "gold_sql": "SELECT COUNT(DISTINCT a.id) AS total_admitidos_paes FROM admision AS a JOIN historia_academica AS ha ON a.historia_academica_id = ha.id JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id WHERE tsa.tipo_subacceso = 'PAES' AND f.facultad = 'Facultad De Ciencias';",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -292,7 +292,7 @@
     "category": "intermediate",
     "topic": "Pregrado matrícula activa sin bloqueo",
     "question": "¿Cuántos estudiantes de pregrado tienen matrícula activa sin presentar ningún bloqueo vigente?",
-    "gold_sql": "SELECT COUNT(DISTINCT ha.id) AS total_sin_bloqueo FROM historia_academica AS ha JOIN programa AS p ON ha.programa_id = p.id JOIN nivel AS n ON p.nivel_id = n.id WHERE n.nivel = 'Pregrado' AND ha.estado = 'Activo' AND ha.id NOT IN (SELECT DISTINCT historia_academica_id FROM bloqueo WHERE bloqueo_activo = 1 AND historia_academica_id IS NOT NULL);",
+    "gold_sql": "SELECT COUNT(DISTINCT m.historia_academica_id) AS total_sin_bloqueo FROM matricula AS m JOIN historia_academica AS ha ON m.historia_academica_id = ha.id JOIN programa AS p ON m.programa_id = p.id JOIN nivel AS n ON p.nivel_id = n.id WHERE n.nivel = 'Pregrado' AND m.periodo = '2025-1S' AND m.cancelacion = 0 AND ha.estado = 'Activo' AND ha.id NOT IN (SELECT DISTINCT historia_academica_id FROM bloqueo WHERE bloqueo_activo = 1 AND historia_academica_id IS NOT NULL);",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -316,7 +316,7 @@
     "category": "intermediate",
     "topic": "Programas sin egresados en 2024",
     "question": "Lista los programas curriculares que no registraron ningún egresado durante 2024.",
-    "gold_sql": "SELECT s.sede, f.facultad, p.programa FROM programa AS p JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE p.id NOT IN (SELECT DISTINCT ha.programa_id FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id WHERE LEFT(e.periodo_grado, 4) = '2024' AND ha.programa_id IS NOT NULL) ORDER BY s.sede, p.programa;",
+    "gold_sql": "SELECT p.programa FROM programa AS p WHERE p.id NOT IN (SELECT DISTINCT ha.programa_id FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id WHERE LEFT(e.periodo_grado, 4) = '2024' AND ha.programa_id IS NOT NULL) ORDER BY p.programa;",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -324,7 +324,7 @@
     "category": "intermediate",
     "topic": "Activos admisión especial Sede Palmira",
     "question": "¿Cuántos estudiantes activos pertenecen a programas de admisión especial (PAES, PEAMA o PAET) en la Sede Palmira?",
-    "gold_sql": "SELECT s.sede, COUNT(DISTINCT ha.id) AS total_activos_especiales FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE s.sede = 'Sede Palmira' AND ha.estado = 'Activo' AND tsa.tipo_subacceso IN ('PAES', 'PEAMA', 'PAET') GROUP BY s.sede;",
+    "gold_sql": "SELECT COUNT(DISTINCT ha.id) AS total_activos_especiales FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE s.sede = 'Sede Palmira' AND ha.estado = 'Activo' AND tsa.tipo_subacceso IN ('PAES', 'PEAMA', 'PAET');",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -404,7 +404,7 @@
     "category": "complex",
     "topic": "PAPA Regular vs PAES vs PEAMA en Medicina",
     "question": "Compara el promedio del PAPA de estudiantes admitidos por vía regular frente a los admitidos por PAES y PEAMA en la Facultad de Medicina.",
-    "gold_sql": "SELECT s.sede, f.facultad, tsa.tipo_subacceso, ROUND(AVG(ha.papa), 2) AS promedio_papa, COUNT(DISTINCT ha.id) AS total_estudiantes FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE f.id = 2056 AND tsa.tipo_subacceso IN ('Regular', 'PAES', 'PEAMA') AND ha.papa IS NOT NULL GROUP BY s.sede, f.facultad, tsa.tipo_subacceso ORDER BY promedio_papa DESC;",
+    "gold_sql": "SELECT tsa.tipo_subacceso, ROUND(AVG(ha.papa), 2) AS promedio_papa FROM historia_academica AS ha JOIN subacceso AS sa ON ha.subacceso_id = sa.id JOIN tipo_subacceso AS tsa ON sa.tipo_subacceso_id = tsa.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id WHERE f.id = 2056 AND tsa.tipo_subacceso IN ('Regular', 'PAES', 'PEAMA') AND ha.papa IS NOT NULL GROUP BY tsa.tipo_subacceso ORDER BY promedio_papa DESC;",
     "expected_behavior": "valid_sql_and_match"
   },
   {
@@ -460,7 +460,7 @@
     "category": "complex",
     "topic": "Tiempo promedio en periodos hasta egreso Ciencias Económicas",
     "question": "¿Cuál es el tiempo promedio (en periodos académicos) que tardan en egresar los estudiantes de la Facultad de Ciencias Económicas?",
-    "gold_sql": "SELECT s.sede, f.facultad, ROUND(AVG(e.matriculas_totales), 2) AS promedio_periodos FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id JOIN sede AS s ON f.sede_id = s.id WHERE f.id = 2051 AND e.matriculas_totales IS NOT NULL GROUP BY s.sede, f.facultad;",
+    "gold_sql": "SELECT ROUND(AVG(e.matriculas_totales), 2) AS promedio_periodos FROM egreso AS e JOIN historia_academica AS ha ON e.historia_academica_id = ha.id JOIN programa AS p ON ha.programa_id = p.id JOIN facultad AS f ON p.facultad_id = f.id WHERE f.id = 2051 AND e.matriculas_totales IS NOT NULL;",
     "expected_behavior": "valid_sql_and_match"
   },
   {

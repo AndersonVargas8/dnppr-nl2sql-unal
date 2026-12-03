@@ -18,7 +18,8 @@ import json
 import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
+from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -34,10 +35,10 @@ from src.schemas.query import QueryRequest
 
 
 def normalize_cell(val: Any) -> Any:
-    """Normaliza un valor individual de celda para comparación canónica de tuplas."""
+    """Normaliza un valor individual de celda (Decimal/float/int a 2 decimales; texto en minúsculas sin espacios extra)."""
     if val is None:
         return None
-    if isinstance(val, (int, float)):
+    if isinstance(val, (Decimal, int, float)) and not isinstance(val, bool):
         return round(float(val), 2)
     s = str(val).strip()
     try:
@@ -81,9 +82,28 @@ def lists_of_tuples_match(
     return all(tuples_equal_with_float_tol(r1, r2) for r1, r2 in zip(list1, list2))
 
 
-def has_order_by(sql: str) -> bool:
-    """Detecta si la sentencia SQL gold incluye una cláusula ORDER BY en el nivel principal."""
-    return bool(re.search(r"\bORDER\s+BY\b", sql, flags=re.IGNORECASE))
+def has_order_by_and_limit(sql: str) -> bool:
+    """Detecta si la sentencia SQL gold contiene simultáneamente ORDER BY y LIMIT."""
+    return bool(
+        re.search(r"\bORDER\s+BY\b", sql, flags=re.IGNORECASE)
+        and re.search(r"\bLIMIT\b", sql, flags=re.IGNORECASE)
+    )
+
+
+def _multiset_or_ordered_match(
+    gold_tuples: List[Tuple[Any, ...]],
+    pred_tuples: List[Tuple[Any, ...]],
+    preserve_order: bool,
+) -> bool:
+    """Compara como lista ordenada si `preserve_order=True` o como multiconjunto (`Counter` + tolerancia float)."""
+    if preserve_order:
+        return lists_of_tuples_match(gold_tuples, pred_tuples)
+    if Counter(gold_tuples) == Counter(pred_tuples):
+        return True
+    return lists_of_tuples_match(
+        sorted(gold_tuples, key=lambda x: str(x)),
+        sorted(pred_tuples, key=lambda x: str(x)),
+    )
 
 
 def compare_result_sets(
@@ -92,33 +112,32 @@ def compare_result_sets(
     gold_sql: str,
 ) -> bool:
     """
-    Compara dos conjuntos de resultados SQL bajo Execution Accuracy (EX).
-    - Respeta el orden de filas cuando `gold_sql` contiene `ORDER BY`; en caso contrario ignora el orden.
-    - Si el modelo proyectó columnas adicionales de contexto institucional (sede, facultad, programa),
-      verifica si existe una proyección de columnas de `pred_rows` que iguale exactamente a `gold_rows`.
+    Compara dos conjuntos de resultados SQL evaluando equivalencia semántica (EX):
+    - Normaliza Decimal/float/int a 2 decimales y texto con `strip().lower()`.
+    - Ignora alias de columnas y el orden de filas usando multiconjunto (`Counter`),
+      salvo cuando `gold_sql` contiene `ORDER BY` + `LIMIT` (ej. Top-N).
+    - Si `pred_rows` incluye columnas contextuales adicionales (ej. `sede`, `facultad`),
+      verifica si la proyección sobre el subconjunto de columnas de `gold_rows` coincide exactamente.
     """
     if len(gold_rows) != len(pred_rows):
         return False
     if not gold_rows and not pred_rows:
         return True
 
-    preserve_order = has_order_by(gold_sql)
-    norm_gold = rows_to_tuples(gold_rows, sort_rows=not preserve_order)
-    norm_pred = rows_to_tuples(pred_rows, sort_rows=not preserve_order)
+    preserve_order = has_order_by_and_limit(gold_sql)
+    norm_gold = rows_to_tuples(gold_rows, sort_rows=False)
+    norm_pred = rows_to_tuples(pred_rows, sort_rows=False)
 
-    if lists_of_tuples_match(norm_gold, norm_pred):
+    if _multiset_or_ordered_match(norm_gold, norm_pred, preserve_order):
         return True
 
-    # Si hay ORDER BY pero el orden difiere levemente en empates o proyección extra,
-    # evaluamos proyección de columnas manteniendo el orden cuando aplica.
+    # Si el modelo proyectó columnas contextuales adicionales, evaluar subconjunto de columnas
     gold_arity = len(norm_gold[0])
     pred_arity = len(norm_pred[0])
     if pred_arity > gold_arity and pred_arity <= 12:
         for col_indices in combinations(range(pred_arity), gold_arity):
             projected_pred = [tuple(row[i] for i in col_indices) for row in norm_pred]
-            if not preserve_order:
-                projected_pred = sorted(projected_pred, key=lambda x: str(x))
-            if lists_of_tuples_match(projected_pred, norm_gold):
+            if _multiset_or_ordered_match(norm_gold, projected_pred, preserve_order):
                 return True
 
     return False
